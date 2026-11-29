@@ -120,10 +120,11 @@ export function resetSeededCacheForTest() {
   seededChecked = false;
 }
 
-function mapPlayerRow(row: Record<string, unknown>): StoredPlayerAccount {
+export function mapPlayerRow(row: Record<string, unknown>): StoredPlayerAccount {
   return {
     id: String(row.id),
     username: String(row.username),
+    nickname: row.nickname ? String(row.nickname) : '',
     displayName: String(row.display_name),
     phone: String(row.phone || '—'),
     passwordHash: String(row.password_hash),
@@ -152,6 +153,7 @@ export function mapMasterRow(row: Record<string, unknown>): StoredMasterAccount 
   return {
     id: String(row.id),
     username: uname,
+    nickname: row.nickname ? String(row.nickname) : '',
     usernamePrefix: row.username_prefix ? String(row.username_prefix) : defaultPrefix,
     displayName: String(row.display_name),
     role,
@@ -179,6 +181,7 @@ function mapAdminRow(row: Record<string, unknown>): StoredAdminAccount {
   return {
     id: String(row.id),
     username: String(row.username),
+    nickname: row.nickname ? String(row.nickname) : '',
     displayName: String(row.display_name),
     role: row.role as AdminRole,
     permissions,
@@ -316,6 +319,7 @@ export async function sanitizePlayer(db: D1Database, p: StoredPlayerAccount) {
   return {
     id: p.id,
     username: p.username,
+    nickname: p.nickname || '',
     displayName: p.displayName,
     phone: p.phone,
     status: p.status,
@@ -336,6 +340,7 @@ export function sanitizeMaster(m: StoredMasterAccount) {
   return {
     id: m.id,
     username: m.username,
+    nickname: m.nickname || '',
     usernamePrefix: m.usernamePrefix,
     displayName: m.displayName,
     role: m.role,

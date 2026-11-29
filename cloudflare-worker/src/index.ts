@@ -37,6 +37,7 @@ import {
   getWalletLedger,
   hasAdminPermission,
   mapMasterRow,
+  mapPlayerRow,
   sanitizeAdmin,
   sanitizeMaster,
   sanitizePlayer,
@@ -226,6 +227,55 @@ function resolveSubordinateUsername(
     return { ok: false, error: 'Total username length must be 3 to 32 characters.' };
   }
   return { ok: true, username, suffix };
+}
+
+function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map((v) => parseInt(v, 10));
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function resolveCambodiaPeriodBounds(
+  period: string,
+  customStart?: string | null,
+  customEnd?: string | null
+): { startDate: string | null; endDate: string | null } {
+  const today = formatPhnomPenhDate(Date.now());
+  const [yy, mm] = today.split('-').map((v) => parseInt(v, 10));
+  switch (period) {
+    case 'today':
+      return { startDate: today, endDate: today };
+    case 'yesterday': {
+      const y = addDaysToDateKey(today, -1);
+      return { startDate: y, endDate: y };
+    }
+    case '7d':
+      return { startDate: addDaysToDateKey(today, -6), endDate: today };
+    case 'this_month': {
+      const start = `${yy}-${String(mm).padStart(2, '0')}-01`;
+      return { startDate: start, endDate: today };
+    }
+    case 'last_month': {
+      const prevM = mm === 1 ? 12 : mm - 1;
+      const prevY = mm === 1 ? yy - 1 : yy;
+      const lastDay = new Date(Date.UTC(prevY, prevM, 0)).getUTCDate();
+      return {
+        startDate: `${prevY}-${String(prevM).padStart(2, '0')}-01`,
+        endDate: `${prevY}-${String(prevM).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+      };
+    }
+    case 'custom': {
+      const s = customStart && /^\d{4}-\d{2}-\d{2}$/.test(customStart) ? customStart : today;
+      const e = customEnd && /^\d{4}-\d{2}-\d{2}$/.test(customEnd) ? customEnd : s;
+      return s <= e ? { startDate: s, endDate: e } : { startDate: e, endDate: s };
+    }
+    case 'all':
+    default:
+      return { startDate: null, endDate: null };
+  }
 }
 
 async function revokeSessionsForAccount(env: Env, accountId: string): Promise<number> {
@@ -1083,6 +1133,348 @@ export default {
         });
       }
 
+      if (pathname === '/api/master/reports' && req.method === 'GET') {
+        const auth = await requireMasterAuth(req, env);
+        if (auth instanceof Response) return auth;
+        const m = auth.master;
+
+        const rawScope = url.searchParams.get('scope') || 'direct';
+        const effectiveScope = m.role === 'MASTER_1' && rawScope === 'hierarchy' ? 'hierarchy' : 'direct';
+        const period = url.searchParams.get('period') || 'today';
+        const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+        const { startDate, endDate } = resolveCambodiaPeriodBounds(
+          period,
+          url.searchParams.get('startDate'),
+          url.searchParams.get('endDate')
+        );
+
+        const [allPlayers, allMasters, allBets, history] = await Promise.all([
+          getAllPlayers(env.DB),
+          getAllMasters(env.DB),
+          getAllBets(env.DB),
+          getLotteryHistory(env.DB, 500),
+        ]);
+
+        const masterNameById = new Map<string, string>();
+        for (const ms of allMasters) masterNameById.set(ms.id, ms.username);
+
+        const subM2Ids = new Set<string>();
+        if (m.role === 'MASTER_1' && effectiveScope === 'hierarchy') {
+          for (const sub of allMasters) {
+            if (sub.role === 'MASTER_2' && sub.parentMasterId === m.id) subM2Ids.add(sub.id);
+          }
+        }
+
+        const scopedPlayersMap = new Map<string, StoredPlayerAccount>();
+        for (const p of allPlayers) {
+          if (p.parentMasterId === m.id || (effectiveScope === 'hierarchy' && p.parentMasterId && subM2Ids.has(p.parentMasterId))) {
+            scopedPlayersMap.set(p.id, p);
+          }
+        }
+        const scopedPlayers = Array.from(scopedPlayersMap.values()).filter((p) => {
+          if (!search) return true;
+          return (
+            p.username.toLowerCase().includes(search) ||
+            p.id.toLowerCase().includes(search) ||
+            (p.nickname || '').toLowerCase().includes(search)
+          );
+        });
+
+        const historyByRound = new Map<string, DrawResult>();
+        for (const h of history) {
+          if (!historyByRound.has(h.roundId)) historyByRound.set(h.roundId, h);
+        }
+
+        const statsByPlayer = new Map<
+          string,
+          {
+            totalWagered: number;
+            totalWinnings: number;
+            betsCount: number;
+            pendingCount: number;
+            pendingStake: number;
+            voidedCount: number;
+          }
+        >();
+        for (const p of scopedPlayers) {
+          statsByPlayer.set(p.id, {
+            totalWagered: 0,
+            totalWinnings: 0,
+            betsCount: 0,
+            pendingCount: 0,
+            pendingStake: 0,
+            voidedCount: 0,
+          });
+        }
+
+        const seenBetIds = new Set<string>();
+        for (const b of allBets) {
+          if (!b.playerId || !statsByPlayer.has(b.playerId)) continue;
+          if (seenBetIds.has(b.id)) continue;
+          seenBetIds.add(b.id);
+
+          const draw = historyByRound.get(b.roundId);
+          const ts = b.settledTimestamp || draw?.timestamp || b.placedTimestamp;
+          if (!ts || !Number.isFinite(ts)) continue;
+          const betDay = formatPhnomPenhDate(ts);
+          if (startDate && betDay < startDate) continue;
+          if (endDate && betDay > endDate) continue;
+
+          const st = statsByPlayer.get(b.playerId)!;
+          const stake = Math.round(Number(b.totalStake) || 0);
+          const payout = Math.round(Number(b.totalPayout) || 0);
+
+          if (b.status === 'won' || b.status === 'lost') {
+            st.totalWagered += stake;
+            st.totalWinnings += payout;
+            st.betsCount += 1;
+          } else if (b.status === 'pending') {
+            st.pendingCount += 1;
+            st.pendingStake += stake;
+          } else if (b.status === 'voided' || b.status === 'refunded') {
+            st.voidedCount += 1;
+          }
+        }
+
+        let totalAcceptedWagers = 0;
+        let totalPlayerWinnings = 0;
+        let totalSettledBets = 0;
+        let pendingBets = 0;
+        let voidedBets = 0;
+
+        const byPlayer = scopedPlayers.map((p) => {
+          const st = statsByPlayer.get(p.id)!;
+          const net = st.totalWinnings - st.totalWagered;
+          totalAcceptedWagers += st.totalWagered;
+          totalPlayerWinnings += st.totalWinnings;
+          totalSettledBets += st.betsCount;
+          pendingBets += st.pendingCount;
+          voidedBets += st.voidedCount;
+          return {
+            playerId: p.id,
+            username: p.username,
+            nickname: p.nickname || p.username,
+            parentMasterId: p.parentMasterId || m.id,
+            parentMasterUsername: p.parentMasterId ? masterNameById.get(p.parentMasterId) || p.parentMasterId : m.username,
+            totalWagered: st.totalWagered,
+            totalWinnings: st.totalWinnings,
+            playerNetWinLoss: net,
+            betsCount: st.betsCount,
+            pendingCount: st.pendingCount,
+            voidedCount: st.voidedCount,
+            status: p.status,
+          };
+        });
+
+        return jsonResponse(req, env, {
+          scope: effectiveScope,
+          period,
+          startDate,
+          endDate,
+          timezone: CAMBODIA_TZ,
+          summary: {
+            totalPlayers: byPlayer.length,
+            totalAcceptedWagers,
+            totalPlayerWinnings,
+            totalPlayerNetWinLoss: totalPlayerWinnings - totalAcceptedWagers,
+            totalSettledBets,
+            pendingBets,
+            voidedBets,
+          },
+          byPlayer,
+        });
+      }
+
+      const masterPlayerReportMatch = pathname.match(/^\/api\/master\/reports\/player\/([^/]+)$/);
+      if (masterPlayerReportMatch && req.method === 'GET') {
+        const auth = await requireMasterAuth(req, env);
+        if (auth instanceof Response) return auth;
+        const m = auth.master;
+        const targetPlayerId = decodeURIComponent(masterPlayerReportMatch[1]);
+
+        const [allPlayers, allMasters, playerBets, history] = await Promise.all([
+          getAllPlayers(env.DB),
+          getAllMasters(env.DB),
+          env.DB
+            .prepare('SELECT * FROM bet_records WHERE player_id = ? ORDER BY COALESCE(settled_timestamp, placed_timestamp, 0) DESC')
+            .bind(targetPlayerId)
+            .all<Record<string, unknown>>(),
+          getLotteryHistory(env.DB, 500),
+        ]);
+
+        const targetPlayer = allPlayers.find((p) => p.id === targetPlayerId);
+        if (!targetPlayer) {
+          return jsonResponse(req, env, { error: 'Player not found.' }, 404);
+        }
+
+        const subM2Ids = new Set(
+          m.role === 'MASTER_1'
+            ? allMasters.filter((sub) => sub.role === 'MASTER_2' && sub.parentMasterId === m.id).map((s) => s.id)
+            : []
+        );
+        const authorized =
+          targetPlayer.parentMasterId === m.id ||
+          (m.role === 'MASTER_1' && Boolean(targetPlayer.parentMasterId && subM2Ids.has(targetPlayer.parentMasterId)));
+        if (!authorized) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'គ្មានសិទ្ធិមើលរបាយការណ៍អ្នកលេងនេះទេ! / Forbidden: Player outside your authorized scope.' },
+            403
+          );
+        }
+
+        const period = url.searchParams.get('period') || 'today';
+        const { startDate, endDate } = resolveCambodiaPeriodBounds(
+          period,
+          url.searchParams.get('startDate'),
+          url.searchParams.get('endDate')
+        );
+
+        const historyByRound = new Map<string, DrawResult>();
+        for (const h of history) {
+          if (!historyByRound.has(h.roundId)) historyByRound.set(h.roundId, h);
+        }
+
+        let totalWagered = 0;
+        let totalWinnings = 0;
+        let settledCount = 0;
+        let pendingCount = 0;
+        let voidedCount = 0;
+
+        const details: Array<{
+          id: string;
+          roundId: string;
+          dateTime: string;
+          stake: number;
+          betDetails: string;
+          status: string;
+          resultNumber: number | null;
+          resultAnimal: string;
+          payout: number;
+          playerNetWinLoss: number;
+        }> = [];
+
+        for (const r of playerBets.results || []) {
+          const roundId = String(r.round_id);
+          const draw = historyByRound.get(roundId);
+          const ts = Number(r.settled_timestamp || draw?.timestamp || r.placed_timestamp || 0);
+          if (!ts) continue;
+          const betDay = formatPhnomPenhDate(ts);
+          if (startDate && betDay < startDate) continue;
+          if (endDate && betDay > endDate) continue;
+
+          const status = String(r.status);
+          const stake = Math.round(Number(r.total_stake || 0));
+          const payout = Math.round(Number(r.total_payout || 0));
+          let itemsSummary = '';
+          try {
+            const parsed = JSON.parse(String(r.bets_json || '[]')) as Array<{ label?: string; amount?: number }>;
+            itemsSummary = parsed.map((it) => `${it.label || ''} (${Number(it.amount || 0).toLocaleString()}៛)`).join(', ');
+          } catch {
+            itemsSummary = '';
+          }
+
+          if (status === 'won' || status === 'lost') {
+            totalWagered += stake;
+            totalWinnings += payout;
+            settledCount += 1;
+          } else if (status === 'pending') {
+            pendingCount += 1;
+          } else if (status === 'voided' || status === 'refunded') {
+            voidedCount += 1;
+          }
+
+          details.push({
+            id: String(r.id),
+            roundId,
+            dateTime: formatPhnomPenhDateTime(ts),
+            stake,
+            betDetails: itemsSummary,
+            status,
+            resultNumber: r.result_number != null ? Number(r.result_number) : draw?.number ?? null,
+            resultAnimal: draw?.animal || '',
+            payout,
+            playerNetWinLoss: status === 'won' || status === 'lost' ? payout - stake : 0,
+          });
+        }
+
+        return jsonResponse(req, env, {
+          player: {
+            id: targetPlayer.id,
+            username: targetPlayer.username,
+            nickname: targetPlayer.nickname || '',
+            status: targetPlayer.status,
+            balance: targetPlayer.balance,
+            parentMasterId: targetPlayer.parentMasterId,
+          },
+          period,
+          startDate,
+          endDate,
+          totals: {
+            totalWagered,
+            totalWinnings,
+            playerNetWinLoss: totalWinnings - totalWagered,
+            settledCount,
+            pendingCount,
+            voidedCount,
+          },
+          bets: details,
+        });
+      }
+
+      if (pathname === '/api/master/results' && req.method === 'GET') {
+        const auth = await requireMasterAuth(req, env);
+        if (auth instanceof Response) return auth;
+
+        const period = url.searchParams.get('period') || 'today';
+        const roundSearch = (url.searchParams.get('roundId') || '').trim().toLowerCase();
+        const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+        const limit = Math.min(100, Math.max(5, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+        const { startDate, endDate } = resolveCambodiaPeriodBounds(
+          period,
+          url.searchParams.get('startDate'),
+          url.searchParams.get('endDate')
+        );
+
+        const allHistory = await getLotteryHistory(env.DB, 500);
+        const filtered = allHistory
+          .filter((h) => {
+            const dKey = formatPhnomPenhDate(h.timestamp);
+            if (startDate && dKey < startDate) return false;
+            if (endDate && dKey > endDate) return false;
+            if (roundSearch && !h.roundId.toLowerCase().includes(roundSearch)) return false;
+            return true;
+          })
+          .map((h) => ({
+            roundId: h.roundId,
+            roundIndex: h.roundIndex,
+            date: formatPhnomPenhDate(h.timestamp),
+            time: h.time,
+            lotteryType: 'Lottery #12 (12 Animals)',
+            number: h.number,
+            animal: h.animal,
+            color: h.color,
+            size: h.size,
+            parity: h.parity,
+            status: 'settled',
+          }));
+
+        const total = filtered.length;
+        const startIdx = (page - 1) * limit;
+        return jsonResponse(req, env, {
+          readOnly: true,
+          timezone: CAMBODIA_TZ,
+          period,
+          startDate,
+          endDate,
+          total,
+          page,
+          limit,
+          results: filtered.slice(startIdx, startIdx + limit),
+        });
+      }
+
       if (pathname === '/api/master/players' && req.method === 'POST') {
         const auth = await requireMasterAuth(req, env);
         if (auth instanceof Response) return auth;
@@ -1091,6 +1483,7 @@ export default {
         const body = await readJsonBody<{
           suffix?: string;
           username?: string;
+          nickname?: string;
           password?: string;
           status?: string;
           displayName?: string;
@@ -1128,22 +1521,24 @@ export default {
 
         const newId = await getNextPlayerId(env.DB);
         const playerStatus = body.status === 'disabled' ? 'disabled' : 'active';
-        const displayName = String(body.displayName || cleanUsername).trim();
+        const nickname = String(body.nickname || '').trim();
+        const displayName = nickname || String(body.displayName || cleanUsername).trim();
         const phone = String(body.phone || '').trim() || '—';
         const createdAt = formatNowTimestamp();
 
         // Hierarchy is strictly derived from the authenticated Master session
         await env.DB.prepare(
           `INSERT INTO players (
-             id, username, display_name, phone, password_hash, status, balance, bets_count_7d,
+             id, username, nickname, display_name, phone, password_hash, status, balance, bets_count_7d,
              created_at, last_login, session_version,
              parent_master_id, parent_master_role, created_by_id, created_by_role, created_by_username
            )
-           VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL, 1, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, NULL, 1, ?, ?, ?, ?, ?)`
         )
           .bind(
             newId,
             cleanUsername,
+            nickname || null,
             displayName,
             phone,
             hashPassword(rawPassword),
@@ -1160,6 +1555,7 @@ export default {
         const newPlayer: StoredPlayerAccount = {
           id: newId,
           username: cleanUsername,
+          nickname,
           displayName,
           phone,
           passwordHash: '',
@@ -1207,7 +1603,7 @@ export default {
         );
       }
 
-      const masterPlayerMatch = pathname.match(/^\/api\/master\/players\/([^/]+)\/(status|password)$/);
+      const masterPlayerMatch = pathname.match(/^\/api\/master\/players\/([^/]+)\/(status|password|nickname)$/);
       if (masterPlayerMatch && req.method === 'POST') {
         const auth = await requireMasterAuth(req, env);
         if (auth instanceof Response) return auth;
@@ -1230,7 +1626,24 @@ export default {
           );
         }
 
-        const body = await readJsonBody<{ status?: string; password?: string }>(req);
+        const body = await readJsonBody<{ status?: string; password?: string; nickname?: string }>(req);
+        if (action === 'nickname') {
+          const nextNickname = String(body.nickname || '').trim().slice(0, 40);
+          await env.DB.prepare('UPDATE players SET nickname = ?, display_name = ? WHERE id = ?')
+            .bind(nextNickname || null, nextNickname || String(pRow.username), targetId)
+            .run();
+          await addAuditLog(env.DB, {
+            actorId: m.id,
+            actorUsername: m.username,
+            actorRole: m.role,
+            action: 'MASTER_UPDATE_PLAYER_NICKNAME',
+            targetId,
+            targetName: String(pRow.username),
+            details: `Master ${m.username} updated nickname for ${String(pRow.username)}`,
+            ip: getClientIp(req),
+          });
+          return jsonResponse(req, env, { success: true, nickname: nextNickname });
+        }
         if (action === 'status') {
           const nextStatus = body.status === 'disabled' ? 'disabled' : 'active';
           const nextSessionVer = Number(pRow.session_version || 1) + (nextStatus === 'disabled' ? 1 : 0);
@@ -1368,6 +1781,7 @@ export default {
         const body = await readJsonBody<{
           suffix?: string;
           username?: string;
+          nickname?: string;
           displayName?: string;
           password?: string;
           note?: string;
@@ -1410,7 +1824,8 @@ export default {
           );
         }
 
-        const displayName = String(body.displayName || cleanTarget).trim();
+        const nickname = String(body.nickname || '').trim().slice(0, 40);
+        const displayName = nickname || String(body.displayName || cleanTarget).trim();
         const createdAt = formatNowTimestamp();
 
         if (!m.canCreateMaster2) {
@@ -1457,12 +1872,13 @@ export default {
 
         const newId = await getNextMasterId(env.DB, 'MASTER_2');
         await env.DB.prepare(
-          `INSERT INTO masters (id, username, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
-           VALUES (?, ?, ?, ?, 'MASTER_2', ?, ?, ?, ?, 'active', 0, 0, 0, ?, NULL, 1)`
+          `INSERT INTO masters (id, username, nickname, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
+           VALUES (?, ?, ?, ?, ?, 'MASTER_2', ?, ?, ?, ?, 'active', 0, 0, 0, ?, NULL, 1)`
         )
           .bind(
             newId,
             cleanTarget,
+            nickname || null,
             cleanTarget,
             displayName,
             m.id,
@@ -1476,6 +1892,7 @@ export default {
         const createdMaster: StoredMasterAccount = {
           id: newId,
           username: cleanTarget,
+          nickname,
           usernamePrefix: cleanTarget,
           displayName,
           role: 'MASTER_2',
@@ -2219,6 +2636,7 @@ export default {
           suffix?: string;
           password?: string;
           displayName?: string;
+          nickname?: string;
           role?: MasterRole;
           parentMasterId?: string | null;
           status?: string;
@@ -2292,18 +2710,20 @@ export default {
 
         const newId = await getNextMasterId(env.DB, role);
         const masterStatus = body.status === 'disabled' ? 'disabled' : 'active';
-        const displayName = String(body.displayName || cleanUsername).trim();
+        const cleanNickname = String(body.nickname ?? '').trim().slice(0, 64);
+        const displayName = String(body.displayName || cleanNickname || cleanUsername).trim();
         const createdAt = formatNowTimestamp();
 
         const stmts: D1PreparedStatement[] = [
           env.DB.prepare(
-            `INSERT INTO masters (id, username, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, 1)`
+            `INSERT INTO masters (id, username, username_prefix, display_name, nickname, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, 1)`
           ).bind(
             newId,
             cleanUsername,
             usernamePrefix,
             displayName,
+            cleanNickname || null,
             role,
             parentMasterId,
             auth.admin.id,
@@ -2331,6 +2751,7 @@ export default {
           username: cleanUsername,
           usernamePrefix,
           displayName,
+          nickname: cleanNickname || undefined,
           role,
           parentMasterId,
           createdById: auth.admin.id,
@@ -2362,7 +2783,7 @@ export default {
       }
 
       const adminMasterActionMatch = pathname.match(
-        /^\/api\/admin\/masters\/([^/]+)\/(status|password|assign|wallet|permission)$/
+        /^\/api\/admin\/masters\/([^/]+)\/(status|password|assign|wallet|permission|nickname)$/
       );
       if (adminMasterActionMatch && req.method === 'POST') {
         const auth = await requireAdminAuth(req, env);
@@ -2389,7 +2810,30 @@ export default {
           amount?: number;
           referenceId?: string;
           note?: string;
+          nickname?: string;
         }>(req);
+
+        if (action === 'nickname') {
+          const cleanNickname = String(body.nickname ?? '').trim().slice(0, 64);
+          const nextDisplay = cleanNickname || String(mRow.username);
+          await env.DB.prepare('UPDATE masters SET nickname = ?, display_name = ? WHERE id = ?')
+            .bind(cleanNickname || null, nextDisplay, targetId)
+            .run();
+          await addAuditLog(env.DB, {
+            actorId: auth.admin.id,
+            actorUsername: auth.admin.username,
+            actorRole: auth.admin.role,
+            action: 'ADMIN_UPDATE_MASTER_NICKNAME',
+            targetId,
+            targetName: String(mRow.username),
+            details: `Admin ${auth.admin.username} updated nickname for ${String(mRow.username)} to "${cleanNickname || '(cleared)'}"`,
+            ip: getClientIp(req),
+          });
+          return jsonResponse(req, env, {
+            success: true,
+            nickname: cleanNickname || String(mRow.username),
+          });
+        }
 
         if (action === 'permission') {
           if (String(mRow.role) !== 'MASTER_1') {
@@ -2685,6 +3129,7 @@ export default {
           password?: string;
           status?: string;
           displayName?: string;
+          nickname?: string;
           phone?: string;
         }>(req);
 
@@ -2727,22 +3172,24 @@ export default {
 
         const newId = await getNextPlayerId(env.DB);
         const playerStatus = body.status === 'disabled' ? 'disabled' : 'active';
-        const displayName = String(body.displayName || cleanUsername).trim();
+        const cleanNickname = String(body.nickname ?? '').trim().slice(0, 64);
+        const displayName = String(body.displayName || cleanNickname || cleanUsername).trim();
         const phone = String(body.phone || '').trim() || '—';
         const createdAt = formatNowTimestamp();
 
         await env.DB.prepare(
           `INSERT INTO players (
-             id, username, display_name, phone, password_hash, status, balance, bets_count_7d,
+             id, username, display_name, nickname, phone, password_hash, status, balance, bets_count_7d,
              created_at, last_login, session_version,
              parent_master_id, parent_master_role, created_by_id, created_by_role, created_by_username
            )
-           VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL, 1, NULL, NULL, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, NULL, 1, NULL, NULL, ?, ?, ?)`
         )
           .bind(
             newId,
             cleanUsername,
             displayName,
+            cleanNickname || null,
             phone,
             hashPassword(rawPassword),
             playerStatus,
@@ -2757,6 +3204,7 @@ export default {
           id: newId,
           username: cleanUsername,
           displayName,
+          nickname: cleanNickname || undefined,
           phone,
           passwordHash: '',
           status: playerStatus,
@@ -2806,7 +3254,7 @@ export default {
       }
 
       // Single player routes: /api/admin/players/:id[/action]
-      const playerRouteMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)(?:\/(username|password|status|revoke-sessions))?$/);
+      const playerRouteMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)(?:\/(username|password|status|revoke-sessions|nickname))?$/);
       if (playerRouteMatch) {
         const auth = await requireAdminAuth(req, env);
         if (auth instanceof Response) return auth;
@@ -2859,6 +3307,49 @@ export default {
             env.DB.prepare('DELETE FROM audit_logs WHERE target_id = ? OR actor_id = ?').bind(pRow.id, pRow.id),
           ]);
           return jsonResponse(req, env, { success: true, deletedId: pRow.id });
+        }
+
+        if (subAction === 'nickname' && (req.method === 'PUT' || req.method === 'POST')) {
+          const permErr = requirePermission(req, env, auth.admin, 'users.manage');
+          if (permErr) return permErr;
+
+          const body = await readJsonBody<{ nickname?: string }>(req);
+          const pRow = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(targetId).first<Record<string, unknown>>();
+          if (!pRow) return jsonResponse(req, env, { error: 'រកមិនឃើញគណនីអ្នកលេង! / Player not found' }, 404);
+
+          const cleanNickname = String(body.nickname ?? '').trim().slice(0, 64);
+          const nextDisplay = cleanNickname || String(pRow.username);
+
+          await env.DB.prepare('UPDATE players SET nickname = ?, display_name = ? WHERE id = ?')
+            .bind(cleanNickname || null, nextDisplay, targetId)
+            .run();
+
+          await addAuditLog(env.DB, {
+            actorId: auth.admin.id,
+            actorUsername: auth.admin.username,
+            actorRole: auth.admin.role,
+            action: 'ADMIN_UPDATE_PLAYER_NICKNAME',
+            targetId,
+            targetName: String(pRow.username),
+            details: `Admin ${auth.admin.username} updated nickname for ${String(pRow.username)} to "${cleanNickname || '(cleared)'}"`,
+            ip: getClientIp(req),
+          });
+
+          const updatedRow = await env.DB.prepare('SELECT * FROM players WHERE id = ?').bind(targetId).first<Record<string, unknown>>();
+          const sanitized = await sanitizePlayer(env.DB, mapPlayerRow(updatedRow!));
+          const balances = await getPlayerBalancesMap(env.DB);
+          await broadcastToRoom(env, {
+            scope: 'player_and_admins',
+            targetPlayerId: targetId,
+            playerMsg: { type: 'PLAYER_UPDATED', playerId: targetId, player: sanitized },
+            adminMsg: { type: 'PLAYER_UPDATED', playerId: targetId, player: sanitized, playerBalances: balances },
+          });
+
+          return jsonResponse(req, env, {
+            success: true,
+            player: sanitized,
+            nickname: cleanNickname || String(pRow.username),
+          });
         }
 
         if (subAction === 'username' && req.method === 'PUT') {

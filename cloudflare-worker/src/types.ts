@@ -112,6 +112,7 @@ export type MasterRole = 'MASTER_1' | 'MASTER_2';
 export interface StoredPlayerAccount {
   id: string;
   username: string;
+  nickname?: string;
   displayName: string;
   phone: string;
   passwordHash: string;
@@ -132,6 +133,7 @@ export interface StoredPlayerAccount {
 export interface StoredMasterAccount {
   id: string;
   username: string;
+  nickname?: string;
   usernamePrefix: string;
   displayName: string;
   role: MasterRole;
@@ -181,6 +183,7 @@ export interface WalletLedgerEntry {
 export interface StoredAdminAccount {
   id: string;
   username: string;
+  nickname?: string;
   displayName: string;
   role: AdminRole;
   permissions: string[];
