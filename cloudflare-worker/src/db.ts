@@ -162,6 +162,7 @@ export function mapMasterRow(row: Record<string, unknown>): StoredMasterAccount 
     status: (row.status as AccountStatus) === 'disabled' ? 'disabled' : 'active',
     balance: Math.round(Number(row.balance || 0)),
     mustChangePassword: Boolean(row.must_change_password),
+    canCreateMaster2: row.can_create_master2 === undefined || row.can_create_master2 === null ? true : Boolean(row.can_create_master2),
     createdAt: String(row.created_at),
     lastLogin: row.last_login ? String(row.last_login) : null,
     sessionVersion: Number(row.session_version || 1),
@@ -344,6 +345,7 @@ export function sanitizeMaster(m: StoredMasterAccount) {
     status: m.status,
     balance: m.balance,
     mustChangePassword: m.mustChangePassword,
+    canCreateMaster2: m.canCreateMaster2,
     createdAt: m.createdAt,
     lastLogin: m.lastLogin,
   };

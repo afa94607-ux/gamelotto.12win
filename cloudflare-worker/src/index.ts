@@ -1352,6 +1352,170 @@ export default {
         return jsonResponse(req, env, { success: true, requestId: reqId, targetUsername: cleanTarget }, 201);
       }
 
+      if (pathname === '/api/master/master2' && req.method === 'POST') {
+        const auth = await requireMasterAuth(req, env);
+        if (auth instanceof Response) return auth;
+        const m = auth.master;
+        if (m.role !== 'MASTER_1') {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'មានតែ Master 1 ប៉ុណ្ណោះដែលអាចបង្កើត Master 2 បាន! / Forbidden: Master 1 role required.' },
+            403
+          );
+        }
+
+        const body = await readJsonBody<{
+          suffix?: string;
+          username?: string;
+          displayName?: string;
+          password?: string;
+          note?: string;
+        }>(req);
+
+        const resolvedTarget = resolveSubordinateUsername(
+          m.usernamePrefix,
+          body.suffix,
+          body.username
+        );
+        if (!resolvedTarget.ok) {
+          return jsonResponse(req, env, { error: resolvedTarget.error, code: 'INVALID_USERNAME_PREFIX' }, 400);
+        }
+        const cleanTarget = resolvedTarget.username;
+        const rawPassword = String(body.password || '');
+        if (rawPassword.length < 6) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៦ តួអក្សរ! / Password must be at least 6 characters.' },
+            400
+          );
+        }
+
+        const [pExists, aExists, mExists, rExists] = await Promise.all([
+          env.DB.prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?)').bind(cleanTarget).first(),
+          env.DB.prepare('SELECT id FROM admins WHERE LOWER(username) = LOWER(?)').bind(cleanTarget).first(),
+          env.DB.prepare('SELECT id FROM masters WHERE LOWER(username) = LOWER(?)').bind(cleanTarget).first(),
+          env.DB
+            .prepare("SELECT id FROM master_requests WHERE LOWER(target_username) = LOWER(?) AND status = 'pending'")
+            .bind(cleanTarget)
+            .first(),
+        ]);
+        if (pExists || aExists || mExists || rExists) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ឈ្មោះអ្នកប្រើប្រាស់នេះមានរួចហើយ! / Username already exists.' },
+            409
+          );
+        }
+
+        const displayName = String(body.displayName || cleanTarget).trim();
+        const createdAt = formatNowTimestamp();
+
+        if (!m.canCreateMaster2) {
+          const reqId = `MREQ-${Date.now()}-${generateSecureToken(2).toUpperCase()}`;
+          await env.DB.prepare(
+            `INSERT INTO master_requests (id, requested_by_master_id, requested_by_username, target_username, display_name, note, status, created_at, initial_password_hash)
+             VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+          )
+            .bind(
+              reqId,
+              m.id,
+              m.username,
+              cleanTarget,
+              displayName,
+              String(body.note || '').trim(),
+              createdAt,
+              hashPassword(rawPassword)
+            )
+            .run();
+          await addAuditLog(env.DB, {
+            actorId: m.id,
+            actorUsername: m.username,
+            actorRole: m.role,
+            action: 'REQUEST_MASTER_2',
+            targetId: reqId,
+            targetName: cleanTarget,
+            details: `Master 1 ${m.username} requested Master 2 ${cleanTarget} (pending Admin approval)`,
+            ip: getClientIp(req),
+          });
+          return jsonResponse(
+            req,
+            env,
+            {
+              success: true,
+              mode: 'pending_approval',
+              requestId: reqId,
+              targetUsername: cleanTarget,
+              message:
+                'ការបង្កើតផ្ទាល់ត្រូវបានកំណត់ដោយ Admin — សំណើត្រូវបានផ្ញើទៅ Owner Admin ដើម្បីអនុម័ត! / Direct creation requires Admin approval; request submitted.',
+            },
+            202
+          );
+        }
+
+        const newId = await getNextMasterId(env.DB, 'MASTER_2');
+        await env.DB.prepare(
+          `INSERT INTO masters (id, username, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
+           VALUES (?, ?, ?, ?, 'MASTER_2', ?, ?, ?, ?, 'active', 0, 0, 0, ?, NULL, 1)`
+        )
+          .bind(
+            newId,
+            cleanTarget,
+            cleanTarget,
+            displayName,
+            m.id,
+            m.id,
+            m.username,
+            hashPassword(rawPassword),
+            createdAt
+          )
+          .run();
+
+        const createdMaster: StoredMasterAccount = {
+          id: newId,
+          username: cleanTarget,
+          usernamePrefix: cleanTarget,
+          displayName,
+          role: 'MASTER_2',
+          parentMasterId: m.id,
+          createdById: m.id,
+          createdByUsername: m.username,
+          passwordHash: '',
+          status: 'active',
+          balance: 0,
+          mustChangePassword: false,
+          canCreateMaster2: false,
+          createdAt,
+          lastLogin: null,
+          sessionVersion: 1,
+        };
+
+        await addAuditLog(env.DB, {
+          actorId: m.id,
+          actorUsername: m.username,
+          actorRole: m.role,
+          action: 'MASTER1_CREATE_MASTER2',
+          targetId: newId,
+          targetName: cleanTarget,
+          details: `Master 1 ${m.username} created active Master 2 ${cleanTarget} (${newId})`,
+          ip: getClientIp(req),
+        });
+
+        return jsonResponse(
+          req,
+          env,
+          {
+            success: true,
+            mode: 'created_active',
+            master: sanitizeMaster(createdMaster),
+            message: `បង្កើតគណនី Master 2 ${cleanTarget} (${newId}) ដោយជោគជ័យ!`,
+          },
+          201
+        );
+      }
+
       if (pathname === '/api/auth/master/change-password' && req.method === 'POST') {
         const auth = await requireMasterAuth(req, env);
         if (auth instanceof Response) return auth;
@@ -1450,6 +1614,14 @@ export default {
               env,
               { error: 'Forbidden: Target Master 2 does not belong to your hierarchy.' },
               403
+            );
+          }
+          if (subMaster.status !== 'active') {
+            return jsonResponse(
+              req,
+              env,
+              { error: 'គណនី Master 2 នេះមិនសកម្មទេ (Disabled/Pending) មិនអាចផ្ទេរប្រាក់បានទេ! / Target Master 2 is not active.' },
+              400
             );
           }
 
@@ -2125,8 +2297,8 @@ export default {
 
         const stmts: D1PreparedStatement[] = [
           env.DB.prepare(
-            `INSERT INTO masters (id, username, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, created_at, last_login, session_version)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, 1)`
+            `INSERT INTO masters (id, username, username_prefix, display_name, role, parent_master_id, created_by_id, created_by_username, password_hash, status, balance, must_change_password, can_create_master2, created_at, last_login, session_version)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, 1)`
           ).bind(
             newId,
             cleanUsername,
@@ -2139,6 +2311,7 @@ export default {
             finalPasswordHash,
             masterStatus,
             mustChangePassword,
+            role === 'MASTER_1' ? 1 : 0,
             createdAt
           ),
         ];
@@ -2166,6 +2339,7 @@ export default {
           status: masterStatus,
           balance: 0,
           mustChangePassword: Boolean(mustChangePassword),
+          canCreateMaster2: role === 'MASTER_1',
           createdAt,
           lastLogin: null,
           sessionVersion: 1,
@@ -2188,7 +2362,7 @@ export default {
       }
 
       const adminMasterActionMatch = pathname.match(
-        /^\/api\/admin\/masters\/([^/]+)\/(status|password|assign|wallet)$/
+        /^\/api\/admin\/masters\/([^/]+)\/(status|password|assign|wallet|permission)$/
       );
       if (adminMasterActionMatch && req.method === 'POST') {
         const auth = await requireAdminAuth(req, env);
@@ -2209,12 +2383,34 @@ export default {
           status?: string;
           password?: string;
           mustChangePassword?: boolean;
+          canCreateMaster2?: boolean;
           parentMasterId?: string | null;
           type?: 'deposit' | 'withdraw';
           amount?: number;
           referenceId?: string;
           note?: string;
         }>(req);
+
+        if (action === 'permission') {
+          if (String(mRow.role) !== 'MASTER_1') {
+            return jsonResponse(req, env, { error: 'Only Master 1 has direct Master 2 creation permission.' }, 400);
+          }
+          const allow = body.canCreateMaster2 ? 1 : 0;
+          await env.DB.prepare('UPDATE masters SET can_create_master2 = ? WHERE id = ?')
+            .bind(allow, targetId)
+            .run();
+          await addAuditLog(env.DB, {
+            actorId: auth.admin.id,
+            actorUsername: auth.admin.username,
+            actorRole: auth.admin.role,
+            action: 'ADMIN_UPDATE_MASTER_PERMISSION',
+            targetId,
+            targetName: String(mRow.username),
+            details: `Admin ${auth.admin.username} set canCreateMaster2=${Boolean(allow)} on ${String(mRow.username)}`,
+            ip: getClientIp(req),
+          });
+          return jsonResponse(req, env, { success: true, canCreateMaster2: Boolean(allow) });
+        }
 
         if (action === 'wallet') {
           const txType = body.type === 'withdraw' ? 'withdraw' : body.type === 'deposit' ? 'deposit' : null;
