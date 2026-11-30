@@ -1139,7 +1139,14 @@ export default {
         const m = auth.master;
 
         const rawScope = url.searchParams.get('scope') || 'direct';
-        const effectiveScope = m.role === 'MASTER_1' && rawScope === 'hierarchy' ? 'hierarchy' : 'direct';
+        const effectiveScope: 'direct' | 'master2' | 'hierarchy' =
+          m.role === 'MASTER_1'
+            ? rawScope === 'hierarchy'
+              ? 'hierarchy'
+              : rawScope === 'master2'
+                ? 'master2'
+                : 'direct'
+            : 'direct';
         const period = url.searchParams.get('period') || 'today';
         const search = (url.searchParams.get('search') || '').trim().toLowerCase();
         const { startDate, endDate } = resolveCambodiaPeriodBounds(
@@ -1159,7 +1166,7 @@ export default {
         for (const ms of allMasters) masterNameById.set(ms.id, ms.username);
 
         const subM2Ids = new Set<string>();
-        if (m.role === 'MASTER_1' && effectiveScope === 'hierarchy') {
+        if (m.role === 'MASTER_1' && (effectiveScope === 'hierarchy' || effectiveScope === 'master2')) {
           for (const sub of allMasters) {
             if (sub.role === 'MASTER_2' && sub.parentMasterId === m.id) subM2Ids.add(sub.id);
           }
@@ -1167,7 +1174,13 @@ export default {
 
         const scopedPlayersMap = new Map<string, StoredPlayerAccount>();
         for (const p of allPlayers) {
-          if (p.parentMasterId === m.id || (effectiveScope === 'hierarchy' && p.parentMasterId && subM2Ids.has(p.parentMasterId))) {
+          const isDirect = p.parentMasterId === m.id;
+          const isSubM2 = Boolean(p.parentMasterId && subM2Ids.has(p.parentMasterId));
+          if (
+            (effectiveScope === 'direct' && isDirect) ||
+            (effectiveScope === 'master2' && isSubM2) ||
+            (effectiveScope === 'hierarchy' && (isDirect || isSubM2))
+          ) {
             scopedPlayersMap.set(p.id, p);
           }
         }
@@ -1190,6 +1203,8 @@ export default {
           {
             totalWagered: number;
             totalWinnings: number;
+            ownerProfit: number;
+            ownerLoss: number;
             betsCount: number;
             pendingCount: number;
             pendingStake: number;
@@ -1200,6 +1215,8 @@ export default {
           statsByPlayer.set(p.id, {
             totalWagered: 0,
             totalWinnings: 0,
+            ownerProfit: 0,
+            ownerLoss: 0,
             betsCount: 0,
             pendingCount: 0,
             pendingStake: 0,
@@ -1227,6 +1244,9 @@ export default {
           if (b.status === 'won' || b.status === 'lost') {
             st.totalWagered += stake;
             st.totalWinnings += payout;
+            const betOwnerNet = stake - payout;
+            if (betOwnerNet >= 0) st.ownerProfit += betOwnerNet;
+            else st.ownerLoss += Math.abs(betOwnerNet);
             st.betsCount += 1;
           } else if (b.status === 'pending') {
             st.pendingCount += 1;
@@ -1238,15 +1258,20 @@ export default {
 
         let totalAcceptedWagers = 0;
         let totalPlayerWinnings = 0;
+        let totalOwnerProfit = 0;
+        let totalOwnerLoss = 0;
         let totalSettledBets = 0;
         let pendingBets = 0;
         let voidedBets = 0;
 
         const byPlayer = scopedPlayers.map((p) => {
           const st = statsByPlayer.get(p.id)!;
-          const net = st.totalWinnings - st.totalWagered;
+          const playerNet = st.totalWinnings - st.totalWagered;
+          const ownerNet = st.totalWagered - st.totalWinnings;
           totalAcceptedWagers += st.totalWagered;
           totalPlayerWinnings += st.totalWinnings;
+          totalOwnerProfit += st.ownerProfit;
+          totalOwnerLoss += st.ownerLoss;
           totalSettledBets += st.betsCount;
           pendingBets += st.pendingCount;
           voidedBets += st.voidedCount;
@@ -1258,7 +1283,10 @@ export default {
             parentMasterUsername: p.parentMasterId ? masterNameById.get(p.parentMasterId) || p.parentMasterId : m.username,
             totalWagered: st.totalWagered,
             totalWinnings: st.totalWinnings,
-            playerNetWinLoss: net,
+            playerNetWinLoss: playerNet,
+            ownerProfit: st.ownerProfit,
+            ownerLoss: st.ownerLoss,
+            ownerNetWinLoss: ownerNet,
             betsCount: st.betsCount,
             pendingCount: st.pendingCount,
             voidedCount: st.voidedCount,
@@ -1277,6 +1305,11 @@ export default {
             totalAcceptedWagers,
             totalPlayerWinnings,
             totalPlayerNetWinLoss: totalPlayerWinnings - totalAcceptedWagers,
+            totalSettledWagers: totalAcceptedWagers,
+            totalActualPayouts: totalPlayerWinnings,
+            ownerProfit: totalOwnerProfit,
+            ownerLoss: totalOwnerLoss,
+            ownerNetWinLoss: totalAcceptedWagers - totalPlayerWinnings,
             totalSettledBets,
             pendingBets,
             voidedBets,
@@ -1338,6 +1371,8 @@ export default {
 
         let totalWagered = 0;
         let totalWinnings = 0;
+        let ownerProfit = 0;
+        let ownerLoss = 0;
         let settledCount = 0;
         let pendingCount = 0;
         let voidedCount = 0;
@@ -1353,6 +1388,7 @@ export default {
           resultAnimal: string;
           payout: number;
           playerNetWinLoss: number;
+          ownerNetWinLoss: number;
         }> = [];
 
         for (const r of playerBets.results || []) {
@@ -1378,6 +1414,9 @@ export default {
           if (status === 'won' || status === 'lost') {
             totalWagered += stake;
             totalWinnings += payout;
+            const betOwnerNet = stake - payout;
+            if (betOwnerNet >= 0) ownerProfit += betOwnerNet;
+            else ownerLoss += Math.abs(betOwnerNet);
             settledCount += 1;
           } else if (status === 'pending') {
             pendingCount += 1;
@@ -1396,6 +1435,7 @@ export default {
             resultAnimal: draw?.animal || '',
             payout,
             playerNetWinLoss: status === 'won' || status === 'lost' ? payout - stake : 0,
+            ownerNetWinLoss: status === 'won' || status === 'lost' ? stake - payout : 0,
           });
         }
 
@@ -1415,11 +1455,249 @@ export default {
             totalWagered,
             totalWinnings,
             playerNetWinLoss: totalWinnings - totalWagered,
+            ownerProfit,
+            ownerLoss,
+            ownerNetWinLoss: totalWagered - totalWinnings,
             settledCount,
             pendingCount,
             voidedCount,
           },
           bets: details,
+        });
+      }
+
+      if (pathname === '/api/admin/reports/master-owner' && req.method === 'GET') {
+        const auth = await requireAdminAuth(req, env);
+        if (auth instanceof Response) return auth;
+        const permErr = requirePermission(req, env, auth.admin, 'reports.view');
+        if (permErr) return permErr;
+
+        const period = url.searchParams.get('period') || 'today';
+        const playerIdFilter = (url.searchParams.get('playerId') || '').trim();
+        const { startDate, endDate } = resolveCambodiaPeriodBounds(
+          period,
+          url.searchParams.get('startDate'),
+          url.searchParams.get('endDate')
+        );
+
+        const [allPlayers, allMasters, allBets, history] = await Promise.all([
+          getAllPlayers(env.DB),
+          getAllMasters(env.DB),
+          getAllBets(env.DB),
+          getLotteryHistory(env.DB, 500),
+        ]);
+
+        const masterById = new Map<string, StoredMasterAccount>();
+        for (const ms of allMasters) masterById.set(ms.id, ms);
+
+        const historyByRound = new Map<string, DrawResult>();
+        for (const h of history) {
+          if (!historyByRound.has(h.roundId)) historyByRound.set(h.roundId, h);
+        }
+
+        type OwnerBucket = {
+          playersCount: number;
+          settledBets: number;
+          settledWagers: number;
+          actualPayouts: number;
+          ownerProfit: number;
+          ownerLoss: number;
+          ownerNetWinLoss: number;
+        };
+        const emptyBucket = (): OwnerBucket => ({
+          playersCount: 0,
+          settledBets: 0,
+          settledWagers: 0,
+          actualPayouts: 0,
+          ownerProfit: 0,
+          ownerLoss: 0,
+          ownerNetWinLoss: 0,
+        });
+
+        const playerStats = new Map<
+          string,
+          {
+            settledBets: number;
+            settledWagers: number;
+            actualPayouts: number;
+            ownerProfit: number;
+            ownerLoss: number;
+            pendingBets: number;
+            voidedBets: number;
+          }
+        >();
+        for (const p of allPlayers) {
+          playerStats.set(p.id, {
+            settledBets: 0,
+            settledWagers: 0,
+            actualPayouts: 0,
+            ownerProfit: 0,
+            ownerLoss: 0,
+            pendingBets: 0,
+            voidedBets: 0,
+          });
+        }
+
+        const seenBetIds = new Set<string>();
+        for (const b of allBets) {
+          if (!b.playerId || !playerStats.has(b.playerId)) continue;
+          if (playerIdFilter && playerIdFilter !== 'all' && b.playerId !== playerIdFilter) continue;
+          if (seenBetIds.has(b.id)) continue;
+          seenBetIds.add(b.id);
+
+          const draw = historyByRound.get(b.roundId);
+          const ts = b.settledTimestamp || draw?.timestamp || b.placedTimestamp;
+          if (!ts || !Number.isFinite(ts)) continue;
+          const betDay = formatPhnomPenhDate(ts);
+          if (startDate && betDay < startDate) continue;
+          if (endDate && betDay > endDate) continue;
+
+          const st = playerStats.get(b.playerId)!;
+          const stake = Math.round(Number(b.totalStake) || 0);
+          const payout = Math.round(Number(b.totalPayout) || 0);
+          if (b.status === 'won' || b.status === 'lost') {
+            st.settledBets += 1;
+            st.settledWagers += stake;
+            st.actualPayouts += payout;
+            const net = stake - payout;
+            if (net >= 0) st.ownerProfit += net;
+            else st.ownerLoss += Math.abs(net);
+          } else if (b.status === 'pending') {
+            st.pendingBets += 1;
+          } else if (b.status === 'voided' || b.status === 'refunded') {
+            st.voidedBets += 1;
+          }
+        }
+
+        const filteredPlayers =
+          playerIdFilter && playerIdFilter !== 'all'
+            ? allPlayers.filter((p) => p.id === playerIdFilter)
+            : allPlayers;
+
+        const platformSummary = {
+          ...emptyBucket(),
+          pendingBets: 0,
+          voidedBets: 0,
+        };
+
+        const m1Buckets = new Map<
+          string,
+          {
+            masterId: string;
+            username: string;
+            nickname: string;
+            direct: OwnerBucket;
+            subordinateMaster2: OwnerBucket;
+            hierarchyTotal: OwnerBucket;
+          }
+        >();
+        const m2Buckets = new Map<
+          string,
+          {
+            masterId: string;
+            username: string;
+            nickname: string;
+            parentMasterId: string | null;
+            parentMasterUsername: string;
+            totals: OwnerBucket;
+          }
+        >();
+
+        for (const ms of allMasters) {
+          if (ms.role === 'MASTER_1') {
+            m1Buckets.set(ms.id, {
+              masterId: ms.id,
+              username: ms.username,
+              nickname: ms.nickname || ms.username,
+              direct: emptyBucket(),
+              subordinateMaster2: emptyBucket(),
+              hierarchyTotal: emptyBucket(),
+            });
+          } else if (ms.role === 'MASTER_2') {
+            m2Buckets.set(ms.id, {
+              masterId: ms.id,
+              username: ms.username,
+              nickname: ms.nickname || ms.username,
+              parentMasterId: ms.parentMasterId,
+              parentMasterUsername: ms.parentMasterId
+                ? masterById.get(ms.parentMasterId)?.username || ms.parentMasterId
+                : 'OWNER ADMIN',
+              totals: emptyBucket(),
+            });
+          }
+        }
+
+        const addToBucket = (
+          bucket: OwnerBucket,
+          st: {
+            settledBets: number;
+            settledWagers: number;
+            actualPayouts: number;
+            ownerProfit: number;
+            ownerLoss: number;
+          }
+        ) => {
+          bucket.playersCount += 1;
+          bucket.settledBets += st.settledBets;
+          bucket.settledWagers += st.settledWagers;
+          bucket.actualPayouts += st.actualPayouts;
+          bucket.ownerProfit += st.ownerProfit;
+          bucket.ownerLoss += st.ownerLoss;
+          bucket.ownerNetWinLoss = bucket.settledWagers - bucket.actualPayouts;
+        };
+
+        const byPlayer = filteredPlayers.map((p) => {
+          const st = playerStats.get(p.id)!;
+          addToBucket(platformSummary, st);
+          platformSummary.pendingBets += st.pendingBets;
+          platformSummary.voidedBets += st.voidedBets;
+
+          const parent = p.parentMasterId ? masterById.get(p.parentMasterId) : undefined;
+          if (parent?.role === 'MASTER_1') {
+            const b1 = m1Buckets.get(parent.id);
+            if (b1) {
+              addToBucket(b1.direct, st);
+              addToBucket(b1.hierarchyTotal, st);
+            }
+          } else if (parent?.role === 'MASTER_2') {
+            const b2 = m2Buckets.get(parent.id);
+            if (b2) addToBucket(b2.totals, st);
+            if (parent.parentMasterId) {
+              const b1 = m1Buckets.get(parent.parentMasterId);
+              if (b1) {
+                addToBucket(b1.subordinateMaster2, st);
+                addToBucket(b1.hierarchyTotal, st);
+              }
+            }
+          }
+
+          return {
+            playerId: p.id,
+            username: p.username,
+            nickname: p.nickname || p.username,
+            parentMasterId: p.parentMasterId || null,
+            parentMasterUsername: parent ? parent.username : 'Owner Admin',
+            parentMasterRole: parent ? parent.role : 'OWNER_ADMIN',
+            settledBets: st.settledBets,
+            settledWagers: st.settledWagers,
+            actualPayouts: st.actualPayouts,
+            ownerProfit: st.ownerProfit,
+            ownerLoss: st.ownerLoss,
+            ownerNetWinLoss: st.settledWagers - st.actualPayouts,
+            playerNetWinLoss: st.actualPayouts - st.settledWagers,
+          };
+        });
+
+        return jsonResponse(req, env, {
+          readOnly: true,
+          timezone: CAMBODIA_TZ,
+          period,
+          startDate,
+          endDate,
+          platformSummary,
+          byMaster1: Array.from(m1Buckets.values()),
+          byMaster2: Array.from(m2Buckets.values()),
+          byPlayer,
         });
       }
 
@@ -1933,23 +2211,85 @@ export default {
         );
       }
 
-      if (pathname === '/api/auth/master/change-password' && req.method === 'POST') {
+      if (
+        (pathname === '/api/auth/master/change-password' || pathname === '/api/master/profile/password') &&
+        req.method === 'POST'
+      ) {
         const auth = await requireMasterAuth(req, env);
         if (auth instanceof Response) return auth;
         const m = auth.master;
-        const body = await readJsonBody<{ currentPassword?: string; newPassword?: string }>(req);
+
+        const rateKey = `master-pw-change:${m.id}:${getClientIp(req)}`;
+        if (!(await checkRateLimit(env.DB, rateKey, 10, 5 * 60 * 1000))) {
+          return jsonResponse(
+            req,
+            env,
+            {
+              error:
+                'ព្យាយាមប្តូរពាក្យសម្ងាត់ខុសច្រើនដងពេក! / Too many failed password attempts. Please wait 5 minutes.',
+            },
+            429
+          );
+        }
+
+        const body = await readJsonBody<{
+          currentPassword?: string;
+          newPassword?: string;
+          confirmPassword?: string;
+        }>(req);
+        const currentPass = String(body.currentPassword || '');
         const newPass = String(body.newPassword || '');
+        const confirmPass = body.confirmPassword !== undefined ? String(body.confirmPassword) : undefined;
+
+        if (!currentPass) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'សូមបញ្ចូលពាក្យសម្ងាត់បច្ចុប្បន្ន! / Current password is required.' },
+            400
+          );
+        }
+        if (!verifyPassword(currentPass, m.passwordHash)) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ពាក្យសម្ងាត់បច្ចុប្បន្នមិនត្រឹមត្រូវទេ! / Current password is incorrect.' },
+            400
+          );
+        }
         if (newPass.length < 6) {
-          return jsonResponse(req, env, { error: 'New password must be at least 6 characters.' }, 400);
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ពាក្យសម្ងាត់ថ្មីត្រូវមានយ៉ាងតិច ៦ តួអក្សរ! / New password must be at least 6 characters.' },
+            400
+          );
         }
-        if (body.currentPassword && !verifyPassword(String(body.currentPassword), m.passwordHash)) {
-          return jsonResponse(req, env, { error: 'Current password is incorrect.' }, 400);
+        if (confirmPass !== undefined && confirmPass !== newPass) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ពាក្យសម្ងាត់បញ្ជាក់មិនត្រូវគ្នាទេ! / Confirm password does not match.' },
+            400
+          );
         }
-        await env.DB.prepare(
-          'UPDATE masters SET password_hash = ?, must_change_password = 0 WHERE id = ?'
-        )
-          .bind(hashPassword(newPass), m.id)
-          .run();
+
+        await clearRateLimit(env.DB, rateKey);
+        const nextVersion = m.sessionVersion + 1;
+        await env.DB.batch([
+          env.DB.prepare(
+            'UPDATE masters SET password_hash = ?, must_change_password = 0, session_version = ? WHERE id = ?'
+          ).bind(hashPassword(newPass), nextVersion, m.id),
+          env.DB.prepare('DELETE FROM sessions WHERE account_id = ? AND token != ?').bind(
+            m.id,
+            auth.sessionToken
+          ),
+          env.DB.prepare('UPDATE sessions SET session_version = ? WHERE token = ?').bind(
+            nextVersion,
+            auth.sessionToken
+          ),
+        ]);
+
         await addAuditLog(env.DB, {
           actorId: m.id,
           actorUsername: m.username,
@@ -1957,10 +2297,33 @@ export default {
           action: 'MASTER_CHANGE_PASSWORD',
           targetId: m.id,
           targetName: m.username,
-          details: `Master ${m.username} updated password`,
+          details: `Master ${m.username} changed own password (other sessions invalidated)`,
           ip: getClientIp(req),
         });
-        return jsonResponse(req, env, { success: true });
+        return jsonResponse(req, env, {
+          success: true,
+          message: 'ផ្លាស់ប្តូរពាក្យសម្ងាត់បានជោគជ័យ! / Password changed successfully.',
+        });
+      }
+
+      if (
+        (pathname === '/api/master/profile/username' ||
+          pathname === '/api/auth/master/username' ||
+          pathname === '/api/master/username') &&
+        (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH')
+      ) {
+        const auth = await requireMasterAuth(req, env);
+        if (auth instanceof Response) return auth;
+        return jsonResponse(
+          req,
+          env,
+          {
+            error:
+              'ឈ្មោះគណនី Master ត្រូវបានចាក់សោ (Locked) និងគ្រប់គ្រងដោយ Owner Admin តែប៉ុណ្ណោះ! / Master usernames are locked and controlled by Owner Admin.',
+            code: 'USERNAME_LOCKED',
+          },
+          403
+        );
       }
 
       if (pathname === '/api/master/wallet/transfer' && req.method === 'POST') {
