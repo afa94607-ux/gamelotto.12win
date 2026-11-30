@@ -241,10 +241,33 @@ function addDaysToDateKey(dateKey: string, deltaDays: number): string {
 function resolveCambodiaPeriodBounds(
   period: string,
   customStart?: string | null,
-  customEnd?: string | null
+  customEnd?: string | null,
+  yearParam?: string | null,
+  monthParam?: string | null,
+  dayParam?: string | null
 ): { startDate: string | null; endDate: string | null } {
   const today = formatPhnomPenhDate(Date.now());
   const [yy, mm] = today.split('-').map((v) => parseInt(v, 10));
+
+  if ((period === 'ymd' || (yearParam && yearParam !== 'all')) && yearParam && /^\d{4}$/.test(yearParam)) {
+    const y = parseInt(yearParam, 10);
+    if (monthParam && monthParam !== 'all' && /^(0?[1-9]|1[0-2])$/.test(monthParam)) {
+      const m = parseInt(monthParam, 10);
+      const mStr = String(m).padStart(2, '0');
+      const maxDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      if (dayParam && dayParam !== 'all' && /^(0?[1-9]|[12]\d|3[01])$/.test(dayParam)) {
+        const d = Math.min(parseInt(dayParam, 10), maxDay);
+        const dStr = String(d).padStart(2, '0');
+        return { startDate: `${y}-${mStr}-${dStr}`, endDate: `${y}-${mStr}-${dStr}` };
+      }
+      return {
+        startDate: `${y}-${mStr}-01`,
+        endDate: `${y}-${mStr}-${String(maxDay).padStart(2, '0')}`,
+      };
+    }
+    return { startDate: `${y}-01-01`, endDate: `${y}-12-31` };
+  }
+
   switch (period) {
     case 'today':
       return { startDate: today, endDate: today };
@@ -1018,23 +1041,40 @@ export default {
         if (auth instanceof Response) return auth;
         const m = auth.master;
 
-        const [allPlayers, allMasters, allBets, allTransactions, auditRows, reqRows, walletLedger] = await Promise.all([
-          getAllPlayers(env.DB),
-          getAllMasters(env.DB),
-          getAllBets(env.DB),
-          getAllTransactions(env.DB),
-          env.DB
-            .prepare('SELECT * FROM audit_logs WHERE actor_id = ? OR target_id = ? ORDER BY timestamp DESC LIMIT 40')
-            .bind(m.id, m.id)
-            .all<Record<string, unknown>>(),
-          m.role === 'MASTER_1'
-            ? env.DB
-                .prepare('SELECT * FROM master_requests WHERE requested_by_master_id = ? ORDER BY created_at DESC')
-                .bind(m.id)
-                .all<Record<string, unknown>>()
-            : Promise.resolve({ results: [] }),
-          getWalletLedger(env.DB, m.id, 100),
-        ]);
+        const period = url.searchParams.get('period') || 'all';
+        const { startDate, endDate } = resolveCambodiaPeriodBounds(
+          period,
+          url.searchParams.get('startDate'),
+          url.searchParams.get('endDate'),
+          url.searchParams.get('year'),
+          url.searchParams.get('month'),
+          url.searchParams.get('day')
+        );
+
+        const [allPlayers, allMasters, allBets, allTransactions, auditRows, reqRows, walletLedger, history] =
+          await Promise.all([
+            getAllPlayers(env.DB),
+            getAllMasters(env.DB),
+            getAllBets(env.DB),
+            getAllTransactions(env.DB),
+            env.DB
+              .prepare('SELECT * FROM audit_logs WHERE actor_id = ? OR target_id = ? ORDER BY timestamp DESC LIMIT 40')
+              .bind(m.id, m.id)
+              .all<Record<string, unknown>>(),
+            m.role === 'MASTER_1'
+              ? env.DB
+                  .prepare('SELECT * FROM master_requests WHERE requested_by_master_id = ? ORDER BY created_at DESC')
+                  .bind(m.id)
+                  .all<Record<string, unknown>>()
+              : Promise.resolve({ results: [] }),
+            getWalletLedger(env.DB, m.id, 300),
+            getLotteryHistory(env.DB, 500),
+          ]);
+
+        const historyByRound = new Map<string, DrawResult>();
+        for (const h of history) {
+          if (!historyByRound.has(h.roundId)) historyByRound.set(h.roundId, h);
+        }
 
         const directPlayers = allPlayers.filter((p) => p.parentMasterId === m.id);
         const directPlayerIds = new Set(directPlayers.map((p) => p.id));
@@ -1054,12 +1094,44 @@ export default {
           };
         });
 
-        const scopedBets = allBets.filter((b) => b.playerId && directPlayerIds.has(b.playerId));
-        const scopedTransactions = allTransactions.filter((tx) => tx.playerId && directPlayerIds.has(tx.playerId));
+        const allScopedBets = allBets.filter((b) => b.playerId && directPlayerIds.has(b.playerId));
+        const allScopedTransactions = allTransactions.filter((tx) => tx.playerId && directPlayerIds.has(tx.playerId));
+
+        const yearsSet = new Set<number>([Number(formatPhnomPenhDate(Date.now()).slice(0, 4))]);
+        for (const b of allScopedBets) {
+          const draw = historyByRound.get(b.roundId);
+          const ts = b.settledTimestamp || draw?.timestamp || b.placedTimestamp;
+          if (ts) yearsSet.add(Number(formatPhnomPenhDate(ts).slice(0, 4)));
+        }
+        for (const w of walletLedger) {
+          if (w.timestamp) yearsSet.add(Number(formatPhnomPenhDate(w.timestamp).slice(0, 4)));
+        }
+        const availableYears = Array.from(yearsSet)
+          .filter((y) => Number.isFinite(y) && y >= 2020)
+          .sort((a, b) => b - a);
+
+        const inDateRange = (ts?: number | null): boolean => {
+          if (!startDate && !endDate) return true;
+          if (!ts || !Number.isFinite(ts)) return false;
+          const d = formatPhnomPenhDate(ts);
+          if (startDate && d < startDate) return false;
+          if (endDate && d > endDate) return false;
+          return true;
+        };
+
+        const scopedBets = allScopedBets.filter((b) => {
+          const draw = historyByRound.get(b.roundId);
+          return inDateRange(b.settledTimestamp || draw?.timestamp || b.placedTimestamp);
+        });
+        const scopedTransactions = allScopedTransactions.filter((tx) => inDateRange(tx.timestamp));
+        const filteredLedger = walletLedger.filter((w) => inDateRange(w.timestamp));
 
         const settledBets = scopedBets.filter((b) => b.status === 'won' || b.status === 'lost');
+        const pendingBetsCount = scopedBets.filter((b) => b.status === 'pending').length;
         const bettingTurnover = settledBets.reduce((s, b) => s + (b.totalStake || 0), 0);
         const totalPayouts = settledBets.reduce((s, b) => s + (b.totalPayout || 0), 0);
+        const ownerNetWinLoss = bettingTurnover - totalPayouts;
+        const playerNetWinLoss = totalPayouts - bettingTurnover;
 
         const summary = {
           totalPlayers: directPlayers.length,
@@ -1073,7 +1145,12 @@ export default {
             .filter((t) => t.type === 'withdrawal' && t.status === 'approved')
             .reduce((s, t) => s + t.amount, 0),
           bettingTurnover,
-          netWinLoss: bettingTurnover - totalPayouts,
+          totalPayouts,
+          playerNetWinLoss,
+          ownerNetWinLoss,
+          netWinLoss: ownerNetWinLoss,
+          settledBetsCount: settledBets.length,
+          pendingBetsCount,
         };
 
         const activities = (auditRows.results || []).map((r) => ({
@@ -1094,36 +1171,58 @@ export default {
           createdAt: String(r.created_at),
         }));
 
+        const fundsReceivedFromAdmin = filteredLedger
+          .filter((w) => w.targetId === m.id && w.transferKind === 'admin_fund_master')
+          .reduce((s, w) => s + w.amount, 0);
+        const fundsReceived = filteredLedger
+          .filter((w) => w.targetId === m.id)
+          .reduce((s, w) => s + w.amount, 0);
+        const fundsTransferredToMaster2 = filteredLedger
+          .filter((w) => w.sourceId === m.id && w.transferKind === 'master1_fund_master2')
+          .reduce((s, w) => s + w.amount, 0);
+        const fundsTransferredToPlayers = filteredLedger
+          .filter((w) => w.sourceId === m.id && w.transferKind === 'master_fund_player')
+          .reduce((s, w) => s + w.amount, 0);
+        const fundsTransferredOut = fundsTransferredToMaster2 + fundsTransferredToPlayers;
+        const fundsReturned = filteredLedger
+          .filter(
+            (w) =>
+              (w.sourceId === m.id && w.transferKind === 'admin_withdraw_master') ||
+              (w.targetId === m.id &&
+                (w.transferKind === 'master_withdraw_player' ||
+                  w.transferKind === 'master1_withdraw_master2'))
+          )
+          .reduce((s, w) => s + w.amount, 0);
+        const creditsToMaster = filteredLedger
+          .filter((w) => w.targetId === m.id)
+          .reduce((s, w) => s + w.amount, 0);
+        const debitsFromMaster = filteredLedger
+          .filter((w) => w.sourceId === m.id)
+          .reduce((s, w) => s + w.amount, 0);
+        const pendingTx = scopedTransactions.filter((t) => t.status === 'pending');
+
         const walletSummary = {
           balance: m.balance,
-          fundsReceivedFromAdmin: walletLedger
-            .filter((w) => w.targetId === m.id && w.transferKind === 'admin_fund_master')
-            .reduce((s, w) => s + w.amount, 0),
-          fundsReceived: walletLedger
-            .filter((w) => w.targetId === m.id)
-            .reduce((s, w) => s + w.amount, 0),
-          fundsTransferredToMaster2: walletLedger
-            .filter((w) => w.sourceId === m.id && w.transferKind === 'master1_fund_master2')
-            .reduce((s, w) => s + w.amount, 0),
-          fundsTransferredToPlayers: walletLedger
-            .filter((w) => w.sourceId === m.id && w.transferKind === 'master_fund_player')
-            .reduce((s, w) => s + w.amount, 0),
-          fundsReturned: walletLedger
-            .filter(
-              (w) =>
-                (w.sourceId === m.id && w.transferKind === 'admin_withdraw_master') ||
-                (w.targetId === m.id &&
-                  (w.transferKind === 'master_withdraw_player' ||
-                    w.transferKind === 'master1_withdraw_master2'))
-            )
-            .reduce((s, w) => s + w.amount, 0),
+          fundsReceivedFromAdmin,
+          fundsReceived,
+          fundsTransferredToMaster2,
+          fundsTransferredToPlayers,
+          fundsTransferredOut,
+          fundsReturned,
+          pendingTransactionsCount: pendingTx.length,
+          pendingTransactionsAmount: pendingTx.reduce((s, t) => s + t.amount, 0),
+          netWalletMovement: creditsToMaster - debitsFromMaster,
         };
 
         return jsonResponse(req, env, {
           master: sanitizeMaster(m),
+          period,
+          startDate,
+          endDate,
+          availableYears,
           summary,
           walletSummary,
-          walletLedger,
+          walletLedger: filteredLedger,
           players: sanitizedDirectPlayers,
           subMaster2List,
           masterRequests,
@@ -1152,7 +1251,10 @@ export default {
         const { startDate, endDate } = resolveCambodiaPeriodBounds(
           period,
           url.searchParams.get('startDate'),
-          url.searchParams.get('endDate')
+          url.searchParams.get('endDate'),
+          url.searchParams.get('year'),
+          url.searchParams.get('month'),
+          url.searchParams.get('day')
         );
 
         const [allPlayers, allMasters, allBets, history] = await Promise.all([
@@ -1361,7 +1463,10 @@ export default {
         const { startDate, endDate } = resolveCambodiaPeriodBounds(
           period,
           url.searchParams.get('startDate'),
-          url.searchParams.get('endDate')
+          url.searchParams.get('endDate'),
+          url.searchParams.get('year'),
+          url.searchParams.get('month'),
+          url.searchParams.get('day')
         );
 
         const historyByRound = new Map<string, DrawResult>();
@@ -1477,7 +1582,10 @@ export default {
         const { startDate, endDate } = resolveCambodiaPeriodBounds(
           period,
           url.searchParams.get('startDate'),
-          url.searchParams.get('endDate')
+          url.searchParams.get('endDate'),
+          url.searchParams.get('year'),
+          url.searchParams.get('month'),
+          url.searchParams.get('day')
         );
 
         const [allPlayers, allMasters, allBets, history] = await Promise.all([
@@ -1712,7 +1820,10 @@ export default {
         const { startDate, endDate } = resolveCambodiaPeriodBounds(
           period,
           url.searchParams.get('startDate'),
-          url.searchParams.get('endDate')
+          url.searchParams.get('endDate'),
+          url.searchParams.get('year'),
+          url.searchParams.get('month'),
+          url.searchParams.get('day')
         );
 
         const allHistory = await getLotteryHistory(env.DB, 500);
