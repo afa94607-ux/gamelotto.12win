@@ -249,9 +249,9 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                   }}
                 >
                   <img
-                    src="/assets/aistudio/f8a5d8e0_4k.jpg"
-                    alt="រូបភាពលទ្ធផលថ្មី 4K - New Result Dish Cover Full"
-                    className="w-full h-full object-fill pointer-events-none select-none rounded-xl"
+                    src="/assets/aistudio/gold_ingot_center.jpg"
+                    alt="រូបភាពលទ្ធផលថ្មី - Gold Ingot & Coins Center"
+                    className="w-full h-full object-contain pointer-events-none select-none rounded-xl"
                     style={{
                       imageRendering: '-webkit-optimize-contrast',
                     }}
