@@ -82,9 +82,9 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                       }}
                     >
                       <img
-                        src="/assets/aistudio/f8a5d8e0_4k.jpg"
-                        alt={`ពាន ${bowlPos} - រូបភាពបិទបាំង (4K Full)`}
-                        className="w-full h-full object-fill pointer-events-none select-none rounded-lg"
+                        src="/assets/aistudio/gold_ingot_center.png"
+                        alt={`ពាន ${bowlPos} - Gold Ingot & Coins`}
+                        className="w-full h-full object-contain pointer-events-none select-none rounded-lg"
                         style={{
                           imageRendering: '-webkit-optimize-contrast',
                         }}
@@ -168,9 +168,9 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                       }}
                     >
                       <img
-                        src="/assets/aistudio/f8a5d8e0_4k.jpg"
-                        alt={`ពាន ${bowlPos} - រូបភាពបិទបាំង (4K Full)`}
-                        className="w-full h-full object-fill pointer-events-none select-none rounded-lg"
+                        src="/assets/aistudio/gold_ingot_center.png"
+                        alt={`ពាន ${bowlPos} - Gold Ingot & Coins`}
+                        className="w-full h-full object-contain pointer-events-none select-none rounded-lg"
                         style={{
                           imageRendering: '-webkit-optimize-contrast',
                         }}
@@ -249,7 +249,7 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                   }}
                 >
                   <img
-                    src="/assets/aistudio/gold_ingot_center.jpg"
+                    src="/assets/aistudio/gold_ingot_center.png"
                     alt="រូបភាពលទ្ធផលថ្មី - Gold Ingot & Coins Center"
                     className="w-full h-full object-contain pointer-events-none select-none rounded-xl"
                     style={{
