@@ -229,10 +229,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </tr>
                 ) : (
                   bettingSlip.map((item, idx) => (
-                    <tr key={item.id} data-testid={`betting-slip-row-${idx}`} className="hover:bg-slate-50">
-                      <td className="py-2 px-2 font-bold text-slate-800">{idx + 1}</td>
-                      <td className="py-2 px-2 font-extrabold text-slate-900">{item.displayNumber}</td>
-                      <td className="py-2 px-2 font-bold text-slate-900 whitespace-nowrap">
+                    <tr key={item.id} data-testid={`betting-slip-row-${idx}`} className="hover:bg-slate-50 text-sm">
+                      <td className="py-2 px-2 font-black text-slate-900 text-base">{idx + 1}</td>
+                      <td className="py-2 px-2 font-black text-slate-900 text-sm sm:text-base">{item.displayNumber}</td>
+                      <td className="py-2 px-2 font-extrabold text-slate-900 text-sm sm:text-base whitespace-nowrap">
                         {formatKHR(item.amount)} × {item.odds}
                       </td>
                       <td className="py-1.5 px-2">
@@ -251,11 +251,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </tbody>
               <tfoot>
-                <tr className="bg-[#dbeafe] text-slate-900 font-extrabold border-t border-[#93c5fd]">
-                  <td colSpan={2} className="py-1.5 px-3 text-left">
+                <tr className="bg-[#dbeafe] text-slate-900 font-black border-t border-[#93c5fd] text-sm sm:text-base">
+                  <td colSpan={2} className="py-2 px-3 text-left">
                     សរុប (Total)
                   </td>
-                  <td colSpan={2} data-testid="betting-slip-total" className="py-1.5 px-3 text-right font-mono">
+                  <td colSpan={2} data-testid="betting-slip-total" className="py-2 px-3 text-right font-mono text-base font-black">
                     {formatKHR(bettingSlip.reduce((sum, it) => sum + it.amount, 0))}
                   </td>
                 </tr>
@@ -387,20 +387,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   {/* Individual Betting Legs with per-bet Win/Loss in Khmer & Amount Won */}
-                  <div className="space-y-1 bg-slate-50 rounded p-1.5 border border-slate-200/80">
+                  <div className="space-y-1.5 bg-slate-50 rounded p-2 border border-slate-200/80">
                     {bet.bets.map((leg, i) => {
                       const isSettled = bet.status === 'won' || bet.status === 'lost';
                       const isLegWon = Boolean(leg.won || (leg.payout || 0) > 0);
                       const legPayout = leg.payout || (isLegWon ? Math.round(leg.amount * leg.odds) : 0);
                       return (
-                        <div key={`${bet.id}-leg-${i}`} className="flex justify-between items-center gap-1 text-slate-800">
-                          <span className="font-bold truncate max-w-[95px]" title={leg.label}>
+                        <div key={`${bet.id}-leg-${i}`} className="flex justify-between items-center gap-1.5 text-slate-800 text-xs sm:text-sm">
+                          <span className="font-extrabold truncate max-w-[100px]" title={leg.label}>
                             {leg.label}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                          <span className="font-mono font-extrabold text-sm text-slate-900 whitespace-nowrap">
                             {formatKHR(leg.amount)} × {leg.odds}
                           </span>
-                          <span className="font-bold text-[11px] whitespace-nowrap">
+                          <span className="font-extrabold text-xs sm:text-sm whitespace-nowrap">
                             {isSettled ? (
                               isLegWon ? (
                                 <span className="text-emerald-700">ឈ្នះ +{formatKHR(legPayout)}</span>
@@ -419,23 +419,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   {/* Bottom Row: Total Stake & Outcome */}
-                  <div className="flex justify-between items-center text-slate-600 pt-1 border-t border-dashed border-slate-200 text-xs">
+                  <div className="flex justify-between items-center text-slate-700 pt-1.5 border-t border-dashed border-slate-200 text-sm">
                     <div>
-                      សរុប: <strong className="text-slate-900 font-extrabold">{formatKHR(bet.totalStake)}</strong>
+                      សរុប: <strong className="text-slate-900 font-black text-sm sm:text-base">{formatKHR(bet.totalStake)}</strong>
                     </div>
                     <div>
                       {bet.status === 'pending' ? (
-                        <span className="text-emerald-700 font-medium text-xs">
-                          អាចឈ្នះ: <strong className="font-extrabold text-emerald-800">{formatKHR(potentialWin)}</strong>
+                        <span className="text-emerald-700 font-bold text-xs sm:text-sm">
+                          អាចឈ្នះ: <strong className="font-black text-sm sm:text-base text-emerald-800">{formatKHR(potentialWin)}</strong>
                         </span>
                       ) : bet.status === 'won' ? (
-                        <span className="text-emerald-700 font-extrabold">
+                        <span className="text-emerald-700 font-black text-sm sm:text-base">
                           +{formatKHR(bet.totalPayout)}
                         </span>
                       ) : bet.status === 'refunded' || bet.status === 'voided' ? (
                         <span className="text-slate-600 font-bold">Refunded (0៛)</span>
                       ) : (
-                        <span className="text-rose-700 font-bold">-{formatKHR(bet.totalStake)}</span>
+                        <span className="text-rose-700 font-extrabold text-sm sm:text-base">-{formatKHR(bet.totalStake)}</span>
                       )}
                     </div>
                   </div>
