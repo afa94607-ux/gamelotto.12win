@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   TrendingUp,
   TrendingDown,
-  Award,
   Clock,
   RefreshCw,
   Calendar,
@@ -87,6 +86,9 @@ export const OtherGamesView: React.FC<OtherGamesViewProps> = ({ tab, playerUsern
     const summary = report?.summary;
     const dailySummaries = report?.dailySummaries ?? [];
     const byRound = report?.byRound ?? [];
+    const totalBetting = summary?.totalValidStakes ?? 0;
+    const totalPlayerWin = summary?.totalPayouts ?? 0;
+    const ownerWinLoss = totalBetting - totalPlayerWin;
 
     return (
       <div className="flex-1 bg-slate-50 p-5 md:p-6 overflow-y-auto space-y-6">
@@ -157,58 +159,44 @@ export const OtherGamesView: React.FC<OtherGamesViewProps> = ({ tab, playerUsern
           )}
         </div>
 
-        {/* 6 KPI Summary Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ប្រាក់ចំណេញម្ចាស់សរុប (Owner Profit)</div>
-            <div className="text-xl md:text-2xl font-extrabold text-emerald-600 font-mono tabular-nums mt-2" data-testid="summary-owner-profit">
-              {formatKHR(summary?.totalOwnerProfit ?? 0)}
+        {/* Summary Equation: Total Betting - Total Win of Player = Owner Win/Loss */}
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1fr] items-stretch gap-3 md:gap-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-center">
+            <div className="text-sm text-slate-600 font-semibold">ភ្នាល់សរុប (Total Betting)</div>
+            <div className="text-2xl md:text-3xl font-extrabold text-slate-900 font-mono tabular-nums mt-2" data-testid="summary-valid-stakes">
+              {formatKHR(totalBetting)}
             </div>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ប្រាក់ខាតម្ចាស់សរុប (Owner Loss)</div>
-            <div className="text-xl md:text-2xl font-extrabold text-rose-600 font-mono tabular-nums mt-2" data-testid="summary-owner-loss">
-              {formatKHR(summary?.totalOwnerLoss ?? 0)}
+          <div className="hidden md:flex items-center justify-center text-3xl font-black text-slate-400 select-none px-1">
+            −
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-center">
+            <div className="text-sm text-slate-600 font-semibold">ប្រាក់ឈ្នះអ្នកលេងសរុប (Total Win of Player)</div>
+            <div className="text-2xl md:text-3xl font-extrabold text-amber-700 font-mono tabular-nums mt-2" data-testid="summary-player-payouts">
+              {formatKHR(totalPlayerWin)}
             </div>
           </div>
 
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ចំណេញ/ខាត សុទ្ធ (Net P/L)</div>
+          <div className="hidden md:flex items-center justify-center text-3xl font-black text-slate-400 select-none px-1">
+            =
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-center">
+            <div className="text-sm text-slate-600 font-semibold">សរុប ឈ្នះ/ចាញ់ ម្ចាស់ប្រព័ន្ធ (Owner Win/Loss)</div>
             <div
               data-testid="summary-owner-net"
-              className={`text-xl md:text-2xl font-black font-mono tabular-nums mt-2 flex items-center gap-1.5 ${
-                (summary?.netOwnerProfitLoss ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'
+              className={`text-2xl md:text-3xl font-black font-mono tabular-nums mt-2 flex items-center gap-2 ${
+                ownerWinLoss >= 0 ? 'text-emerald-600' : 'text-rose-600'
               }`}
             >
-              {(summary?.netOwnerProfitLoss ?? 0) >= 0 ? (
-                <TrendingUp className="w-5 h-5 shrink-0" />
+              {ownerWinLoss >= 0 ? (
+                <TrendingUp className="w-6 h-6 shrink-0" />
               ) : (
-                <TrendingDown className="w-5 h-5 shrink-0" />
+                <TrendingDown className="w-6 h-6 shrink-0" />
               )}
-              <span>{formatSignedKHR(summary?.netOwnerProfitLoss ?? 0)}</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ភ្នាល់សុពលភាពសរុប (Valid Stakes)</div>
-            <div className="text-xl md:text-2xl font-extrabold text-slate-900 font-mono tabular-nums mt-2" data-testid="summary-valid-stakes">
-              {formatKHR(summary?.totalValidStakes ?? 0)}
-            </div>
-          </div>
-
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ប្រាក់ទូទាត់អ្នកឈ្នះ (Player Payouts)</div>
-            <div className="text-xl md:text-2xl font-extrabold text-amber-700 font-mono tabular-nums mt-2" data-testid="summary-player-payouts">
-              {formatKHR(summary?.totalPayouts ?? 0)}
-            </div>
-          </div>
-
-          <div className="bg-white p-4 md:p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div className="text-xs md:text-sm text-slate-600 font-semibold">ជុំឆ្នោត #12 ដែលបានទូទាត់ (Rounds)</div>
-            <div className="text-xl md:text-2xl font-extrabold text-blue-700 font-mono tabular-nums mt-2 flex items-center gap-2" data-testid="summary-settled-rounds">
-              <Award className="w-5 h-5 text-blue-500 shrink-0" />
-              <span>{summary?.totalSettledRounds ?? 0}</span>
+              <span>{formatSignedKHR(ownerWinLoss)}</span>
             </div>
           </div>
         </div>
