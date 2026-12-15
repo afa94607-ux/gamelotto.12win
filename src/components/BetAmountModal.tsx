@@ -138,19 +138,19 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/65 backdrop-blur-xs animate-fadeIn select-none">
-      {/* Modal Card - Exact Match of image_f977baed.png */}
-      <div className="w-full max-w-[480px] bg-white rounded-lg shadow-2xl overflow-hidden border border-slate-300">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs animate-fadeIn select-none">
+      {/* Larger, cleaner Bet Amount Modal */}
+      <div className="w-full max-w-[580px] bg-white rounded-xl shadow-2xl overflow-hidden border border-slate-300">
         {/* 1. Header Bar (Dark Navy Blue) */}
-        <div className="bg-[#1b2a6b] px-3 pt-2.5 pb-2 text-white">
+        <div className="bg-[#1b2a6b] px-4 pt-3.5 pb-3 text-white">
           {/* Top Line: Round ID + Time (Left) & Print + Close 'X' (Right) */}
-          <div className="flex items-center justify-between mb-2">
-            <div className="font-bold text-sm sm:text-base tracking-wide flex items-center gap-2">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="font-bold text-base sm:text-lg tracking-wide flex items-center gap-2">
               <span>
                 {currentRoundId} {currentRoundTime}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {/* Print Button (Green square with printer icon) */}
               <button
                 type="button"
@@ -158,7 +158,7 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
                   sound.playButton();
                   window.print();
                 }}
-                className="w-7 h-7 bg-[#15803d] hover:bg-[#16a34a] active:scale-95 text-white flex items-center justify-center rounded shadow transition-all"
+                className="w-8 h-8 bg-[#15803d] hover:bg-[#16a34a] active:scale-95 text-white flex items-center justify-center rounded shadow transition-all"
                 title="Print ticket"
               >
                 <Printer className="w-4 h-4" />
@@ -170,7 +170,7 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
                   sound.playButton();
                   onClose();
                 }}
-                className="w-7 h-7 bg-[#dc2626] hover:bg-[#ef4444] active:scale-95 text-white flex items-center justify-center rounded font-black text-sm shadow transition-all"
+                className="w-8 h-8 bg-[#dc2626] hover:bg-[#ef4444] active:scale-95 text-white flex items-center justify-center rounded font-black text-base shadow transition-all"
                 title="Close"
               >
                 <X className="w-4 h-4 stroke-[3]" />
@@ -179,47 +179,47 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
           </div>
 
           {/* Sub-Header Row: 3 Bordered Columns */}
-          <div className="grid grid-cols-3 border border-blue-400/50 bg-[#152358] text-xs font-semibold">
+          <div className="grid grid-cols-3 border border-blue-400/50 bg-[#152358] text-xs sm:text-sm font-semibold">
             {/* Column 1: ប្រភេទភ្នាល់: (Bet Category) */}
             <div className="flex items-center border-r border-blue-400/50">
-              <span className="bg-[#1e347e] text-white px-1.5 py-1 font-bold whitespace-nowrap border-r border-blue-400/50">
+              <span className="bg-[#1e347e] text-white px-2 py-1.5 font-bold whitespace-nowrap border-r border-blue-400/50">
                 ប្រភេទភ្នាល់:
               </span>
-              <span className="flex-1 px-1.5 py-1 text-[#22c55e] font-bold text-center truncate">
+              <span className="flex-1 px-2 py-1.5 text-[#22c55e] font-extrabold text-center truncate">
                 {betLabel || 'ពូ 0'}
               </span>
             </div>
 
             {/* Column 2: ពន្ធភ្នាល់: (Odds) */}
             <div className="flex items-center border-r border-blue-400/50">
-              <span className="bg-[#1e347e] text-white px-1.5 py-1 font-bold whitespace-nowrap border-r border-blue-400/50">
+              <span className="bg-[#1e347e] text-white px-2 py-1.5 font-bold whitespace-nowrap border-r border-blue-400/50">
                 ពន្ធភ្នាល់:
               </span>
-              <span className="flex-1 px-1.5 py-1 text-[#22c55e] font-bold text-center font-mono">
+              <span className="flex-1 px-2 py-1.5 text-[#22c55e] font-extrabold text-center font-mono tabular-nums">
                 {betOdds}
               </span>
             </div>
 
             {/* Column 3: ម៉ោង: (Time) */}
             <div className="flex items-center">
-              <span className="bg-[#1e347e] text-white px-1.5 py-1 font-bold whitespace-nowrap border-r border-blue-400/50">
+              <span className="bg-[#1e347e] text-white px-2 py-1.5 font-bold whitespace-nowrap border-r border-blue-400/50">
                 ម៉ោង:
               </span>
-              <span className="flex-1 px-1.5 py-1 text-[#22c55e] font-bold text-center font-mono text-[11px] sm:text-xs">
+              <span className="flex-1 px-2 py-1.5 text-[#22c55e] font-extrabold text-center font-mono tabular-nums text-xs sm:text-sm">
                 {liveTime}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 2. Main Deep Blue Box (Exact match with image_f977baed.png) */}
-        <div className="p-3 bg-white">
-          <div className="bg-[#1e328a] rounded-xl p-3.5 sm:p-4 text-white shadow-inner">
+        {/* 2. Main Deep Blue Box */}
+        <div className="p-4 sm:p-5 bg-white">
+          <div className="bg-[#1e328a] rounded-xl p-4 sm:p-5 text-white shadow-inner">
             {/* Input Row: លុយភ្នាល់: + White Input Field */}
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center gap-3 sm:gap-4 mb-5">
               <label
                 htmlFor="bet-amount-input"
-                className="font-bold text-sm sm:text-base text-white whitespace-nowrap"
+                className="font-bold text-base sm:text-lg text-white whitespace-nowrap"
               >
                 លុយភ្នាល់:
               </label>
@@ -228,28 +228,29 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
                   id="bet-amount-input"
                   type="text"
                   inputMode="numeric"
-                  value={amount === 0 ? '0' : amount.toLocaleString()}
+                  value={amount === 0 ? '' : amount.toLocaleString()}
+                  placeholder="0"
                   onChange={handleInputChange}
-                  className="w-full bg-white text-[#16a34a] font-black text-xl sm:text-2xl px-3 py-1.5 pr-8 rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-green-500 font-mono text-left tracking-wide shadow-inner"
+                  className="w-full bg-white text-[#16a34a] placeholder:text-emerald-600/40 font-black text-2xl sm:text-3xl px-4 py-2.5 pr-10 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-green-500 font-mono tabular-nums text-left tracking-wide shadow-inner"
                   autoFocus
                 />
-                <span className="absolute right-3 font-black text-lg text-[#16a34a] pointer-events-none select-none">
+                <span className="absolute right-3.5 font-black text-xl sm:text-2xl text-[#16a34a] pointer-events-none select-none">
                   ៛
                 </span>
               </div>
             </div>
 
             {/* Preset 8 Yellow Circular Chips (2 rows x 4 columns) */}
-            <div className="grid grid-cols-4 gap-2.5 sm:gap-3 justify-items-center">
+            <div className="grid grid-cols-4 gap-3 sm:gap-4 justify-items-center">
               {PRESET_CHIPS.map((chip) => (
                 <button
                   key={chip.value}
                   type="button"
                   onClick={() => handleChipClick(chip.value)}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#ffe500] hover:bg-[#ffd700] active:scale-95 transition-all flex items-center justify-center font-black text-[#dc2626] text-xs sm:text-sm border-2 border-[#eab308] shadow-[0_4px_10px_rgba(0,0,0,0.35)] cursor-pointer select-none"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#ffe500] hover:bg-[#ffd700] active:scale-95 transition-all flex items-center justify-center font-black text-[#dc2626] text-sm sm:text-base border-2 border-[#eab308] shadow-[0_4px_12px_rgba(0,0,0,0.35)] cursor-pointer select-none"
                   title={`បន្ថែម ${chip.value.toLocaleString()}៛`}
                 >
-                  <span className="drop-shadow-xs font-black tracking-tight">
+                  <span className="drop-shadow-xs font-black tracking-tight tabular-nums">
                     {chip.labelKhmer}
                   </span>
                 </button>
@@ -259,29 +260,29 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
 
           {/* Validation Error Message */}
           {errorMessage && (
-            <div className="mt-2 text-center text-xs font-bold text-red-600 bg-red-50 p-1.5 rounded border border-red-200 animate-shake">
+            <div className="mt-3 text-center text-xs sm:text-sm font-bold text-red-600 bg-red-50 p-2 rounded-lg border border-red-200 animate-shake">
               {errorMessage}
             </div>
           )}
 
           {/* 3. Footer Limits & Options (White Background) */}
-          <div className="mt-3 text-slate-800 text-xs sm:text-sm font-bold">
+          <div className="mt-4 text-slate-800 text-sm sm:text-base font-bold">
             {/* Min / Max Info with ៛ */}
-            <div className="flex items-center justify-between px-2 mb-2 font-semibold text-slate-900">
+            <div className="flex items-center justify-between px-2 mb-3 font-bold text-slate-900 tabular-nums">
               <span>ចំនួនតិចផុត: 100៛</span>
               <span>ចំនួនច្រើនផុត: 1,000,000៛</span>
             </div>
 
             {/* Checkbox: បញ្ជូនមួយប៉ុស្តិ៍ */}
             <div className="px-2 mb-4">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-900 select-none">
+              <label className="flex items-center gap-2.5 cursor-pointer text-slate-900 select-none">
                 <input
                   type="checkbox"
                   checked={singlePost}
                   onChange={(e) => setSinglePost(e.target.checked)}
                   className="w-4 h-4 rounded border-slate-400 text-blue-600 focus:ring-blue-500"
                 />
-                <span className="font-bold text-xs sm:text-sm">បញ្ជូនមួយប៉ុស្តិ៍</span>
+                <span className="font-bold text-sm sm:text-base">បញ្ជូនមួយប៉ុស្តិ៍</span>
               </label>
             </div>
 
@@ -291,7 +292,7 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
               <button
                 type="button"
                 onClick={handleConfirm}
-                className="flex-1 max-w-[150px] py-2 sm:py-2.5 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white font-black text-sm sm:text-base rounded-md shadow-md transition-all text-center tracking-wider"
+                className="flex-1 max-w-[180px] py-2.5 sm:py-3 bg-[#16a34a] hover:bg-[#15803d] active:scale-95 text-white font-black text-base sm:text-lg rounded-lg shadow-md transition-all text-center tracking-wider cursor-pointer"
               >
                 ភ្នាល់
               </button>
@@ -300,7 +301,7 @@ export const BetAmountModal: React.FC<BetAmountModalProps> = ({
               <button
                 type="button"
                 onClick={handleClear}
-                className="flex-1 max-w-[150px] py-2 sm:py-2.5 bg-[#b91c1c] hover:bg-[#991b1b] active:scale-95 text-white font-black text-sm sm:text-base rounded-md shadow-md transition-all text-center tracking-wider"
+                className="flex-1 max-w-[180px] py-2.5 sm:py-3 bg-[#b91c1c] hover:bg-[#991b1b] active:scale-95 text-white font-black text-base sm:text-lg rounded-lg shadow-md transition-all text-center tracking-wider cursor-pointer"
               >
                 លុប
               </button>
