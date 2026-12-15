@@ -44,23 +44,9 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
             return (
               <div
                 key={bowlPos}
-                onClick={() => {
-                  if (isBettingClosed) {
-                    onBlockedAttempt?.();
-                    return;
-                  }
-                  onBowlClick?.(bowlPos);
-                }}
-                className={`p-0.5 sm:p-1 bg-white rounded-xl transition-all duration-300 transform hover:scale-105 active:scale-95 shadow-xs relative ${
-                  isBettingClosed ? 'cursor-not-allowed opacity-90' : 'cursor-pointer'
-                } ${
+                className={`p-0.5 sm:p-1 bg-white rounded-xl transition-all duration-300 shadow-xs relative cursor-default select-none ${
                   isJustOpened ? 'scale-105 shadow-md z-15 ring-2 ring-blue-400' : ''
                 }`}
-                title={
-                  isBettingClosed
-                    ? `បិទការទទួលការភ្នាល់ (Betting Closed) - ពាន ${bowlPos}`
-                    : `ពាន ${bowlPos} (ចុចដើម្បីភ្នាល់)`
-                }
               >
                 {/* 3D Flip Card Container: Top Covered Bowls Grid */}
                 <div className="w-[56px] h-[56px] sm:w-[82px] sm:h-[82px] md:w-[100px] md:h-[100px] lg:w-[106px] lg:h-[106px] aspect-square [perspective:1000px] relative">
@@ -126,23 +112,9 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
             return (
               <div
                 key={bowlPos}
-                onClick={() => {
-                  if (isBettingClosed) {
-                    onBlockedAttempt?.();
-                    return;
-                  }
-                  onBowlClick?.(bowlPos);
-                }}
-                className={`p-0.5 sm:p-1 bg-white rounded-xl transition-all duration-300 transform hover:scale-105 active:scale-95 shadow-xs relative ${
-                  isBettingClosed ? 'cursor-not-allowed opacity-90' : 'cursor-pointer'
-                } ${
+                className={`p-0.5 sm:p-1 bg-white rounded-xl transition-all duration-300 shadow-xs relative cursor-default select-none ${
                   isJustOpened ? 'scale-105 shadow-md z-15 ring-2 ring-blue-400' : ''
                 }`}
-                title={
-                  isBettingClosed
-                    ? `បិទការទទួលការភ្នាល់ (Betting Closed) - ពាន ${bowlPos}`
-                    : `ពាន ${bowlPos} (ចុចដើម្បីភ្នាល់)`
-                }
               >
                 {/* 3D Flip Card Container: Top Covered Bowls Grid */}
                 <div className="w-[56px] h-[56px] sm:w-[82px] sm:h-[82px] md:w-[100px] md:h-[100px] lg:w-[106px] lg:h-[106px] aspect-square [perspective:1000px] relative">
@@ -198,27 +170,13 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
 
       {/* Row 3 (Final Result / Number 12): Central Box revealing the winning animal and number 1,100ms after number 11 */}
       <div className="w-full flex flex-col items-center justify-center z-10 mb-2">
-        <div
-          className="relative group cursor-pointer"
-          onClick={() => {
-            if (isBettingClosed) {
-              onBlockedAttempt?.();
-              return;
-            }
-            onBowlClick?.(12);
-          }}
-          title={
-            isBettingClosed
-              ? `បិទការទទួលការភ្នាល់ (Betting Closed) - ពានកណ្តាល (លទ្ធផលចុងក្រោយ)`
-              : `ពានកណ្តាល - លទ្ធផលចុងក្រោយ`
-          }
-        >
+        <div className="relative cursor-default select-none">
           {/* Central Box 3D Container */}
           <div
-            className={`p-1 sm:p-1.5 bg-gradient-to-b from-amber-200 via-amber-100 to-amber-200 rounded-2xl shadow-lg border-2 border-amber-400/80 transition-all duration-500 transform hover:scale-105 active:scale-95 ${
+            className={`p-1 sm:p-1.5 bg-gradient-to-b from-amber-200 via-amber-100 to-amber-200 rounded-2xl shadow-lg border-2 border-amber-400/80 transition-all duration-500 ${
               isRevealing && revealStep >= 12
                 ? 'scale-105 shadow-2xl ring-4 ring-yellow-400 animate-pulse'
-                : 'hover:shadow-xl'
+                : ''
             }`}
           >
             {/* 3D Flip Card Container: Desktop 224px × 224px (w-56 h-56), Mobile/Tablet 176px × 176px to 208px × 208px (1:1 square for full 4K hide image) */}
