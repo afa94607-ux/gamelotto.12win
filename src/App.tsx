@@ -36,6 +36,7 @@ import {
   DrawResult,
   BetCategory,
   BetHistoryRecord,
+  BettingSlipItem,
   TransactionRecord,
   TransactionStatus,
   PlayerAccount,
@@ -106,6 +107,8 @@ export default function App() {
     setConfirmedBets({});
     setPendingBets({});
     setLastRoundBets({});
+    setBettingSlip([]);
+    setSlipFeedback(null);
     setWinNotice(null);
     try {
       localStorage.removeItem('cambodia_lottery_balance_v2');
@@ -676,6 +679,13 @@ export default function App() {
   const [pendingBets, setPendingBets] = useState<Record<string, number>>({});
   const [confirmedBets, setConfirmedBets] = useState<Record<string, number>>({});
   const [lastRoundBets, setLastRoundBets] = useState<Record<string, number>>({});
+
+  // Two-Step Betting Slip State (Unconfirmed temporary selections; never deducts balance until Confirm Bet)
+  const [bettingSlip, setBettingSlip] = useState<BettingSlipItem[]>([]);
+  const [isConfirmingSlip, setIsConfirmingSlip] = useState<boolean>(false);
+  const [slipFeedback, setSlipFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const slipTicketIdRef = useRef<string>(`${Math.floor(100000000 + Math.random() * 900000000)}`);
+  const slipConfirmLockRef = useRef<boolean>(false);
   
   // Authoritative Personal Betting History (Never persisted to shared global localStorage)
   const [recentBetRecords, setRecentBetRecords] = useState<BetHistoryRecord[]>([]);
@@ -945,6 +955,14 @@ export default function App() {
     setIsBetModalOpen(true);
   };
 
+  // FIRST CLICK: Add selected bet option to temporary betting slip (NO wallet deduction, NO backend submit)
+  const formatSlipDisplayNumber = (category: BetCategory, label: string): string => {
+    if (category.startsWith('animal_')) {
+      return category.replace('animal_', '');
+    }
+    return label.replace(/\s*\(.*?\)\s*/g, '').trim() || label;
+  };
+
   const handleConfirmBetFromModal = (
     category: BetCategory,
     amount: number,
@@ -956,69 +974,159 @@ export default function App() {
       handleBlockedAttempt();
       return;
     }
-    if (balance < amount) {
+    setSlipFeedback(null);
+    slipTicketIdRef.current = `${Math.floor(100000000 + Math.random() * 900000000)}`;
+
+    setBettingSlip((prev) => {
+      const existingIdx = prev.findIndex((item) => item.category === category);
+      if (existingIdx >= 0) {
+        const next = [...prev];
+        const existing = next[existingIdx];
+        const nextAmount = Math.min(1000000, existing.amount + amount);
+        next[existingIdx] = {
+          ...existing,
+          amount: nextAmount,
+          potentialWin: Math.round(nextAmount * existing.odds),
+        };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          id: `slip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          category,
+          label: label || category,
+          displayNumber: formatSlipDisplayNumber(category, label),
+          amount,
+          odds,
+          potentialWin: Math.round(amount * odds),
+        },
+      ];
+    });
+  };
+
+  useEffect(() => {
+    const map: Record<string, number> = {};
+    for (const item of bettingSlip) {
+      map[item.category] = (map[item.category] || 0) + item.amount;
+    }
+    setPendingBets(map);
+  }, [bettingSlip]);
+
+  const handleDeleteSlipItem = (itemId: string) => {
+    sound.playButton();
+    setSlipFeedback(null);
+    slipTicketIdRef.current = `${Math.floor(100000000 + Math.random() * 900000000)}`;
+    setBettingSlip((prev) => prev.filter((item) => item.id !== itemId));
+  };
+
+  const handleClearSlip = () => {
+    sound.playButton();
+    setSlipFeedback(null);
+    slipTicketIdRef.current = `${Math.floor(100000000 + Math.random() * 900000000)}`;
+    setBettingSlip([]);
+  };
+
+  // SECOND CLICK: Confirm Bet — Atomic & idempotent submission of all slip items
+  const handleConfirmSlip = async () => {
+    if (slipConfirmLockRef.current || isConfirmingSlip) return;
+    if (bettingSlip.length === 0) {
       sound.playBlocked();
-      setBetBlockedNotice(
-        'ទឹកប្រាក់របស់អ្នកមិនគ្រប់គ្រាន់ទេ! សូមទាក់ទងអ្នកគ្រប់គ្រង (Admin) ដើម្បីដាក់ប្រាក់។'
-      );
+      setSlipFeedback({ type: 'error', message: 'សូមជ្រើសរើសលេខភ្នាល់ជាមុនសិន! / Please add at least one bet.' });
+      return;
+    }
+    if (isBettingClosed) {
+      handleBlockedAttempt();
+      setSlipFeedback({
+        type: 'error',
+        message: 'ការទទួលការភ្នាល់ត្រូវបានបិទសម្រាប់ជុំនេះ! / Betting is closed for this round.',
+      });
+      return;
+    }
+
+    const totalSlipAmount = bettingSlip.reduce((sum, item) => sum + item.amount, 0);
+    if (balance < totalSlipAmount) {
+      sound.playBlocked();
+      const errMsg =
+        'ទឹកប្រាក់របស់អ្នកមិនគ្រប់គ្រាន់ទេ! / Insufficient balance.';
+      setSlipFeedback({ type: 'error', message: errMsg });
+      setBetBlockedNotice(errMsg);
       setTimeout(() => setBetBlockedNotice(null), 3500);
       return;
     }
-    setBalance((prev) => prev - amount);
-    setConfirmedBets((prev) => {
-      const cur = prev[category] || 0;
-      return {
-        ...prev,
-        [category]: cur + amount,
-      };
-    });
 
-    // Immediate bet recording requirement:
-    // "Every time a bet is placed, the data must be immediately recorded in the betting history,
-    // including the bet details, the wagered amount, and the potential winnings."
+    slipConfirmLockRef.current = true;
+    setIsConfirmingSlip(true);
+    setSlipFeedback(null);
+
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-    const potentialWin = Math.round(amount * odds);
+    const ticketId = slipTicketIdRef.current;
 
-    const newRecord: BetHistoryRecord = {
-      id: `bet_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    const ticketRecord: BetHistoryRecord = {
+      id: ticketId,
       playerId: authenticatedPlayer?.id,
       username: authenticatedPlayer?.username,
       roundId: `2004#${currentRoundIndex}`,
       time: timeStr,
-      bets: [
-        {
-          type: category,
-          label: label || category,
-          amount,
-          odds,
-          potentialWin,
-          won: false,
-          payout: 0,
-        },
-      ],
-      totalStake: amount,
-      totalPotentialPayout: potentialWin,
+      bets: bettingSlip.map((item) => ({
+        type: item.category,
+        label: item.label,
+        amount: item.amount,
+        odds: item.odds,
+        potentialWin: item.potentialWin,
+        won: false,
+        payout: 0,
+      })),
+      totalStake: totalSlipAmount,
+      totalPotentialPayout: bettingSlip.reduce((sum, item) => sum + item.potentialWin, 0),
       totalPayout: 0,
-      netProfit: -amount,
+      netProfit: -totalSlipAmount,
       status: 'pending',
     };
 
-    setRecentBetRecords((prev) => [newRecord, ...prev]);
-    realtimeSync.placeBet(newRecord).then((res) => {
-      if (res?.success && typeof res.newBalance === 'number') {
-        setBalance(res.newBalance);
-      } else {
-        // Roll back optimistic state if server rejected the bet
-        setRecentBetRecords((prev) => prev.filter((r) => r.id !== newRecord.id));
-        realtimeSync.fetchInitialState(false);
-        if (res?.error) {
-          sound.playBlocked();
-          setBetBlockedNotice(res.error);
-          setTimeout(() => setBetBlockedNotice(null), 3500);
+    try {
+      const res = await realtimeSync.placeBet(ticketRecord);
+      if (res?.success && res.betRecord) {
+        sound.playWin();
+        if (typeof res.newBalance === 'number') {
+          setBalance(res.newBalance);
         }
+        setConfirmedBets((prev) => {
+          const next = { ...prev };
+          for (const leg of res.betRecord.bets || []) {
+            next[leg.type] = (next[leg.type] || 0) + leg.amount;
+          }
+          return next;
+        });
+        setRecentBetRecords((prev) => {
+          if (prev.some((r) => r.id === res.betRecord.id)) return prev;
+          return [res.betRecord, ...prev];
+        });
+        setBettingSlip([]);
+        slipTicketIdRef.current = `${Math.floor(100000000 + Math.random() * 900000000)}`;
+        setSlipFeedback({
+          type: 'success',
+          message: `បញ្ជាក់ការភ្នាល់ជោគជ័យ! សំបុត្រ #${res.betRecord.id} / Bet confirmed!`,
+        });
+        setTimeout(() => setSlipFeedback(null), 4000);
+      } else {
+        sound.playBlocked();
+        const errMsg = res?.error || 'ការបញ្ជាក់ការភ្នាល់បរាជ័យ! / Bet confirmation failed.';
+        setSlipFeedback({ type: 'error', message: errMsg });
+        setBetBlockedNotice(errMsg);
+        setTimeout(() => setBetBlockedNotice(null), 3500);
       }
-    });
+    } catch {
+      sound.playBlocked();
+      setSlipFeedback({
+        type: 'error',
+        message: 'បណ្តាញមានបញ្ហា សូមព្យាយាមម្តងទៀត! / Network error, please try again.',
+      });
+    } finally {
+      slipConfirmLockRef.current = false;
+      setIsConfirmingSlip(false);
+    }
   };
 
   // Clear local view of betting history if requested (server records remain intact)
@@ -1175,6 +1283,13 @@ export default function App() {
                     latestResults={history}
                     recentBets={recentBetRecords}
                     currentCambodiaDate={cambodiaToday}
+                    bettingSlip={bettingSlip}
+                    isConfirmingSlip={isConfirmingSlip}
+                    isBettingClosed={isBettingClosed}
+                    slipFeedback={slipFeedback}
+                    onDeleteSlipItem={handleDeleteSlipItem}
+                    onClearSlip={handleClearSlip}
+                    onConfirmSlip={handleConfirmSlip}
                     onRefreshResults={() => sound.playButton()}
                     onClearBetsHistory={handleClearBetHistory}
                   />

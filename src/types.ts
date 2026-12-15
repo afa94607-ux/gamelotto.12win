@@ -56,6 +56,16 @@ export interface ActiveBet {
   odds: number;
 }
 
+export interface BettingSlipItem {
+  id: string;
+  category: BetCategory;
+  label: string;
+  displayNumber: string;
+  amount: number;
+  odds: number;
+  potentialWin: number;
+}
+
 export interface BetHistoryRecord {
   id: string;
   roundId: string;

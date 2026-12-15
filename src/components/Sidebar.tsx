@@ -1,5 +1,6 @@
 import React from 'react';
-import { DrawResult, BetHistoryRecord } from '../types';
+import { Trash2 } from 'lucide-react';
+import { DrawResult, BetHistoryRecord, BettingSlipItem } from '../types';
 
 interface SidebarProps {
   playerUsername?: string;
@@ -8,6 +9,13 @@ interface SidebarProps {
   latestResults: DrawResult[];
   recentBets: BetHistoryRecord[];
   currentCambodiaDate?: string;
+  bettingSlip?: BettingSlipItem[];
+  isConfirmingSlip?: boolean;
+  isBettingClosed?: boolean;
+  slipFeedback?: { type: 'success' | 'error'; message: string } | null;
+  onDeleteSlipItem?: (itemId: string) => void;
+  onClearSlip?: () => void;
+  onConfirmSlip?: () => void;
   onRefreshResults: () => void;
   onClearBetsHistory?: () => void;
 }
@@ -19,6 +27,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   latestResults,
   recentBets,
   currentCambodiaDate,
+  bettingSlip = [],
+  isConfirmingSlip = false,
+  isBettingClosed = false,
+  slipFeedback = null,
+  onDeleteSlipItem,
+  onClearSlip,
+  onConfirmSlip,
   onRefreshResults,
   onClearBetsHistory,
 }) => {
@@ -178,17 +193,122 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })}
         </div>
 
-        {/* Recent Bets Section (ប្រវត្តិភ្នាល់ / Recent Bets) */}
-        <div className="flex items-center justify-between px-3.5 py-2 bg-[#e2e8f0] text-slate-800 font-extrabold border-y border-[#cbd5e1] mt-2">
+        {/* Two-Step Temporary Betting Slip (ការភ្នាល់ថ្មី) — Matches Screenshot 2 */}
+        <div className="mt-2 border-t border-[#cbd5e1] bg-white" data-testid="betting-slip-section">
+          <div className="flex items-center justify-between px-3 py-2 bg-[#f8fafc] border-b border-[#cbd5e1]">
+            <div className="flex items-center gap-2">
+              <span className="text-sm sm:text-base font-extrabold text-slate-900">ការភ្នាល់ថ្មី</span>
+              <span
+                data-testid="betting-slip-count"
+                className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-xs font-bold border border-blue-200"
+              >
+                {bettingSlip.length}
+              </span>
+            </div>
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+              Unconfirmed
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-center text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1e3a8a] text-white font-bold">
+                  <th className="py-1.5 px-2">ចំនួន</th>
+                  <th className="py-1.5 px-2">ប្រភេទភ្នាល់</th>
+                  <th className="py-1.5 px-2">លុយភ្នាល់</th>
+                  <th className="py-1.5 px-2">លុប</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {bettingSlip.length === 0 ? (
+                  <tr data-testid="betting-slip-empty">
+                    <td colSpan={4} className="py-3 px-2 text-slate-400 italic text-xs">
+                      សូមជ្រើសរើសលេខភ្នាល់ខាងស្តាំ (Select numbers to add to slip)
+                    </td>
+                  </tr>
+                ) : (
+                  bettingSlip.map((item, idx) => (
+                    <tr key={item.id} data-testid={`betting-slip-row-${idx}`} className="hover:bg-slate-50">
+                      <td className="py-2 px-2 font-bold text-slate-800">{idx + 1}</td>
+                      <td className="py-2 px-2 font-extrabold text-slate-900">{item.displayNumber}</td>
+                      <td className="py-2 px-2 font-bold text-slate-900 whitespace-nowrap">
+                        {formatKHR(item.amount)} × {item.odds}
+                      </td>
+                      <td className="py-1.5 px-2">
+                        <button
+                          type="button"
+                          data-testid={`slip-delete-${idx}`}
+                          onClick={() => onDeleteSlipItem?.(item.id)}
+                          className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#b91c1c] hover:bg-[#dc2626] text-white shadow cursor-pointer transition-colors"
+                          title="លុប (Delete)"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-[#dbeafe] text-slate-900 font-extrabold border-t border-[#93c5fd]">
+                  <td colSpan={2} className="py-1.5 px-3 text-left">
+                    សរុប (Total)
+                  </td>
+                  <td colSpan={2} data-testid="betting-slip-total" className="py-1.5 px-3 text-right font-mono">
+                    {formatKHR(bettingSlip.reduce((sum, it) => sum + it.amount, 0))}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {slipFeedback && (
+            <div
+              data-testid="betting-slip-feedback"
+              className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded text-xs font-bold border ${
+                slipFeedback.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-rose-50 text-rose-800 border-rose-300'
+              }`}
+            >
+              {slipFeedback.message}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 p-2.5 bg-white border-b border-[#cbd5e1]">
+            <button
+              type="button"
+              data-testid="slip-clear-all"
+              disabled={bettingSlip.length === 0 || isConfirmingSlip}
+              onClick={() => onClearSlip?.()}
+              className="py-2 px-2 rounded bg-[#16a34a] hover:bg-[#15803d] disabled:opacity-50 text-white font-extrabold text-xs shadow cursor-pointer transition-colors"
+            >
+              លុបទាំងអស់ (Clear All)
+            </button>
+            <button
+              type="button"
+              data-testid="slip-confirm-bet"
+              disabled={bettingSlip.length === 0 || isConfirmingSlip || isBettingClosed}
+              onClick={() => onConfirmSlip?.()}
+              className="py-2 px-2 rounded bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white font-extrabold text-xs shadow cursor-pointer transition-colors"
+            >
+              {isConfirmingSlip ? 'កំពុងបញ្ជាក់...' : 'បញ្ជាក់ការភ្នាល់ (Confirm Bet)'}
+            </button>
+          </div>
+        </div>
+
+        {/* Confirmed Betting History Section (ទើបភ្នាល់ / ប្រវត្តិភ្នាល់) */}
+        <div className="flex items-center justify-between px-3.5 py-2 bg-[#e2e8f0] text-slate-800 font-extrabold border-b border-[#cbd5e1]">
           <div className="flex items-center gap-2">
-            <span className="text-sm sm:text-base">ប្រវត្តិភ្នាល់</span>
+            <span className="text-sm sm:text-base">ទើបភ្នាល់</span>
             <span
               data-testid="betting-history-count"
               className="bg-white text-blue-700 px-2 py-0.5 rounded text-xs font-bold border border-slate-300"
             >
               {todaysBets.length}
             </span>
-            <span className="text-slate-500 text-xs font-medium">(History)</span>
+            <span className="text-slate-500 text-xs font-medium">(Confirmed)</span>
           </div>
           <div className="flex items-center gap-2">
             {todaysBets.length > 0 && onClearBetsHistory && (
@@ -214,22 +334,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Recent Bets List */}
+        {/* Confirmed Bets List */}
         <div
           data-testid="betting-history-list"
-          className="divide-y divide-slate-100 bg-white max-h-[320px] overflow-y-auto overscroll-contain scrollbar-thin"
+          className="divide-y divide-slate-200 bg-white max-h-[300px] overflow-y-auto overscroll-contain scrollbar-thin"
         >
           {todaysBets.length === 0 ? (
             <div data-testid="betting-history-empty" className="p-4 text-center text-slate-400 text-sm italic">
-              មិនទាន់មានប្រវត្តិភ្នាល់ថ្ងៃនេះទេ (No bets today.)
+              មិនទាន់មានប្រវត្តិភ្នាល់ថ្ងៃនេះទេ (No confirmed bets today.)
             </div>
           ) : (
             todaysBets.map((bet) => {
-              const primaryBet = bet.bets[0];
-              const betLabel = bet.bets.map((b) => b.label).join(', ') || 'ការភ្នាល់';
               const potentialWin =
                 bet.totalPotentialPayout ||
-                (primaryBet?.potentialWin ?? Math.round(bet.totalStake * (primaryBet?.odds || 1.95)));
+                bet.bets.reduce((s, leg) => s + Math.round(leg.amount * (leg.odds || 1.95)), 0);
 
               return (
                 <div
@@ -237,66 +355,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   data-testid="betting-history-item"
                   className="p-3 flex flex-col gap-1.5 text-xs hover:bg-slate-50 transition-colors"
                 >
-                  {/* Top Row: Round ID, Time & Status */}
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-sm text-blue-700">{bet.roundId}</span>
-                      <span className="text-xs text-slate-500 font-medium">{bet.time}</span>
+                  {/* Top Row: Ticket ID, Round ID, Time & Status */}
+                  <div className="flex justify-between items-center gap-1">
+                    <div className="flex flex-col">
+                      <span className="text-[11px] font-mono font-bold text-blue-700 underline">
+                        #{bet.id}
+                      </span>
+                      <span className="font-bold text-xs text-slate-700">
+                        {bet.roundId} <span className="text-slate-500 font-normal">{bet.time}</span>
+                      </span>
                     </div>
-                    {/* Status Badge: Won, Lost, Refunded, or Pending */}
                     <span
-                      className={`font-bold px-2 py-0.5 rounded text-xs border ${
+                      className={`font-bold px-2 py-0.5 rounded text-[11px] border ${
                         bet.status === 'won'
                           ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                           : bet.status === 'lost'
-                          ? 'bg-rose-100 text-rose-800 border-rose-300 font-extrabold tracking-wide'
+                          ? 'bg-rose-100 text-rose-800 border-rose-300 font-extrabold'
                           : bet.status === 'refunded' || bet.status === 'voided'
                           ? 'bg-slate-100 text-slate-700 border-slate-300'
-                          : 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
                       }`}
                     >
                       {bet.status === 'won'
                         ? 'ឈ្នះ (Won)'
                         : bet.status === 'lost'
-                        ? 'Did not win'
+                        ? 'ចាញ់ (Lost)'
                         : bet.status === 'refunded' || bet.status === 'voided'
                         ? 'Refunded'
-                        : 'កំពុងរង់ចាំ (Pending)'}
+                        : 'Confirmed • Pending'}
                     </span>
                   </div>
 
-                  {/* Middle Row: Bet Details & Odds */}
-                  <div className="flex justify-between items-center text-slate-800">
-                    <span className="font-bold text-sm text-slate-900 truncate max-w-[170px]" title={betLabel}>
-                      {betLabel}
-                    </span>
-                    <span className="text-xs text-blue-700 font-extrabold bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                      x{primaryBet?.odds || 1.95}
-                    </span>
+                  {/* Individual Betting Legs */}
+                  <div className="space-y-0.5 bg-slate-50 rounded p-1.5 border border-slate-200/80">
+                    {bet.bets.map((leg, i) => (
+                      <div key={`${bet.id}-leg-${i}`} className="flex justify-between items-center text-slate-800">
+                        <span className="font-bold truncate max-w-[130px]" title={leg.label}>
+                          {leg.label}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {formatKHR(leg.amount)} × {leg.odds}
+                        </span>
+                      </div>
+                    ))}
                   </div>
 
-                  {/* Bottom Row: Wagered Amount & Potential Winnings / Payout */}
-                  <div className="flex justify-between items-center text-slate-600 pt-1.5 border-t border-dashed border-slate-200 text-xs">
+                  {/* Bottom Row: Total Stake & Outcome */}
+                  <div className="flex justify-between items-center text-slate-600 pt-1 border-t border-dashed border-slate-200 text-xs">
                     <div>
-                      ភ្នាល់: <strong className="text-slate-900 text-xs sm:text-sm font-bold">{formatKHR(bet.totalStake)}</strong>
+                      សរុប: <strong className="text-slate-900 font-extrabold">{formatKHR(bet.totalStake)}</strong>
                     </div>
                     <div>
                       {bet.status === 'pending' ? (
                         <span className="text-emerald-700 font-medium text-xs">
-                          អាចឈ្នះ: <strong className="font-extrabold text-xs sm:text-sm text-emerald-800">{formatKHR(potentialWin)}</strong>
+                          អាចឈ្នះ: <strong className="font-extrabold text-emerald-800">{formatKHR(potentialWin)}</strong>
                         </span>
                       ) : bet.status === 'won' ? (
-                        <span className="text-emerald-700 font-extrabold text-xs sm:text-sm">
+                        <span className="text-emerald-700 font-extrabold">
                           +{formatKHR(bet.totalPayout)}
                         </span>
                       ) : bet.status === 'refunded' || bet.status === 'voided' ? (
-                        <span className="text-slate-600 font-bold text-xs bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                          Refunded (0៛)
-                        </span>
+                        <span className="text-slate-600 font-bold">Refunded (0៛)</span>
                       ) : (
-                        <span className="text-rose-700 font-bold text-xs bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                          Did not win (-{formatKHR(bet.totalStake)})
-                        </span>
+                        <span className="text-rose-700 font-bold">-{formatKHR(bet.totalStake)}</span>
                       )}
                     </div>
                   </div>

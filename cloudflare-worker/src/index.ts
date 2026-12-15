@@ -4431,20 +4431,6 @@ export default {
           );
         }
 
-        const totalStake = Math.round(Number(betRecord?.totalStake || 0));
-        if (!betRecord || !Number.isFinite(totalStake) || totalStake <= 0) {
-          return jsonResponse(req, env, { error: 'Invalid bet record' }, 400);
-        }
-
-        const roomState = await getRoomState(env);
-        if (
-          roomState.countdown <= roomState.bettingLockoutSeconds ||
-          roomState.isRevealing ||
-          roomState.isRoundPaused
-        ) {
-          return jsonResponse(req, env, { error: 'Betting is closed for this round' }, 403);
-        }
-
         const playerAuth = await extractPlayerSession(req, env.DB);
         if (!playerAuth) {
           return jsonResponse(
@@ -4459,10 +4445,112 @@ export default {
         }
 
         const activePlayer = playerAuth.player;
-        const placedTimestamp = betRecord.placedTimestamp || Date.now();
-        const acceptedOdds = betRecord.acceptedOdds ?? betRecord.bets?.[0]?.odds ?? 1.95;
-        const betId = betRecord.id || `bet-${placedTimestamp}-${generateSecureToken(4)}`;
-        const roundId = betRecord.roundId || `2004#${roomState.currentRoundIndex}`;
+        const roomState = await getRoomState(env);
+        if (
+          roomState.countdown <= roomState.bettingLockoutSeconds ||
+          roomState.isRevealing ||
+          roomState.isRoundPaused
+        ) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ការទទួលការភ្នាល់ត្រូវបានបិទសម្រាប់ជុំនេះ! / Betting is closed for this round.' },
+            403
+          );
+        }
+
+        const expectedRoundId = `2004#${roomState.currentRoundIndex}`;
+        if (betRecord?.roundId && betRecord.roundId !== expectedRoundId) {
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ជុំឆ្នោតត្រូវបានផ្លាស់ប្តូរ! / Round has changed. Please review your betting slip.' },
+            409
+          );
+        }
+
+        const rawLegs = Array.isArray(betRecord?.bets) ? betRecord!.bets : [];
+        if (rawLegs.length === 0 || rawLegs.length > 50) {
+          return jsonResponse(req, env, { error: 'សូមជ្រើសរើសការភ្នាល់យ៉ាងតិច ១! / Invalid betting slip items.' }, 400);
+        }
+
+        const settings = await getPlatformSettings(env.DB);
+        const minBet = Math.max(100, Math.round(settings.minBetRiel || 100));
+        const maxBet = Math.max(minBet, Math.round(settings.maxBetRiel || 1000000));
+
+        const resolveTrustedOdds = (cat: string): number | null => {
+          if (/^animal_([1-9]|1[0-2])$/.test(cat)) return settings.animalOdds || 11;
+          if (cat === 'color_red' || cat === 'color_green' || cat === 'color_blue') return settings.colorOdds || 2.95;
+          if (cat === 'small' || cat === 'big' || cat === 'odd' || cat === 'even') return settings.sizeParityOdds || 1.95;
+          return null;
+        };
+
+        const trustedLegs: BetHistoryRecord['bets'] = [];
+        let totalStake = 0;
+        let totalPotentialPayout = 0;
+
+        for (const leg of rawLegs) {
+          const cat = String(leg?.type || '');
+          const trustedOdds = resolveTrustedOdds(cat);
+          const amt = Math.round(Number(leg?.amount || 0));
+          if (!trustedOdds || !Number.isFinite(amt) || amt < minBet || amt > maxBet) {
+            return jsonResponse(
+              req,
+              env,
+              {
+                error: `ចំនួនទឹកប្រាក់ភ្នាល់មិនត្រឹមត្រូវ (${minBet.toLocaleString()}៛ - ${maxBet.toLocaleString()}៛)! / Invalid bet item or amount.`,
+              },
+              400
+            );
+          }
+          const pot = Math.round(amt * trustedOdds);
+          totalStake += amt;
+          totalPotentialPayout += pot;
+          trustedLegs.push({
+            type: cat as BetHistoryRecord['bets'][number]['type'],
+            label: String(leg?.label || cat),
+            amount: amt,
+            odds: trustedOdds,
+            potentialWin: pot,
+            won: false,
+            payout: 0,
+          });
+        }
+
+        const placedTimestamp = Date.now();
+        const acceptedOdds = trustedLegs[0]?.odds ?? 1.95;
+        const betId =
+          betRecord?.id && /^[a-zA-Z0-9_-]{6,80}$/.test(String(betRecord.id))
+            ? String(betRecord.id)
+            : `${Math.floor(100000000 + Math.random() * 900000000)}`;
+        const roundId = expectedRoundId;
+
+        // Idempotency guard: if this ticket ID was already recorded for this player, return without re-debiting
+        const existingRow = await env.DB.prepare('SELECT * FROM bet_records WHERE id = ? AND player_id = ?')
+          .bind(betId, activePlayer.id)
+          .first<Record<string, unknown>>();
+        if (existingRow) {
+          return jsonResponse(req, env, {
+            success: true,
+            duplicate: true,
+            betRecord: {
+              id: String(existingRow.id),
+              playerId: activePlayer.id,
+              username: activePlayer.username,
+              roundId: String(existingRow.round_id),
+              time: String(existingRow.time),
+              bets: JSON.parse(String(existingRow.bets_json || '[]')),
+              totalStake: Math.round(Number(existingRow.total_stake || 0)),
+              totalPotentialPayout: Math.round(Number(existingRow.total_potential_payout || 0)),
+              totalPayout: Math.round(Number(existingRow.total_payout || 0)),
+              netProfit: Math.round(Number(existingRow.net_profit || 0)),
+              status: String(existingRow.status) as BetHistoryRecord['status'],
+              placedTimestamp: Number(existingRow.placed_timestamp || placedTimestamp),
+              acceptedOdds: Number(existingRow.accepted_odds || acceptedOdds),
+            },
+            newBalance: activePlayer.balance,
+          });
+        }
 
         // Atomic balance deduction: only succeeds if player is active and balance >= totalStake
         const debitRow = await env.DB.prepare(
@@ -4475,21 +4563,26 @@ export default {
           .first<{ balance: number }>();
 
         if (!debitRow) {
-          return jsonResponse(req, env, { error: 'Insufficient balance' }, 400);
+          return jsonResponse(
+            req,
+            env,
+            { error: 'ទឹកប្រាក់របស់អ្នកមិនគ្រប់គ្រាន់ទេ! / Insufficient balance.' },
+            400
+          );
         }
 
         const newBalance = Math.round(Number(debitRow.balance));
         const normalizedBet: BetHistoryRecord = {
-          ...betRecord,
           id: betId,
           playerId: activePlayer.id,
           username: activePlayer.username,
           roundId,
-          time: betRecord.time || formatShortTime(placedTimestamp),
+          time: formatShortTime(placedTimestamp),
+          bets: trustedLegs,
           totalStake,
-          totalPotentialPayout: Math.round(Number(betRecord.totalPotentialPayout || 0)),
+          totalPotentialPayout,
           totalPayout: 0,
-          netProfit: 0,
+          netProfit: -totalStake,
           placedTimestamp,
           acceptedOdds,
           status: 'pending',
