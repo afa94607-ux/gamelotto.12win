@@ -129,9 +129,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Results List */}
+        {/* Results List (3 lines max so betting slip & history have room) */}
         <div className="divide-y divide-slate-100 bg-white">
-          {latestResults.slice(0, 5).map((res, idx) => {
+          {latestResults.slice(0, 3).map((res, idx) => {
             const isBig = res.size === 'big';
             const colorBadgeBg =
               res.color === 'red'
@@ -337,7 +337,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Confirmed Bets List */}
         <div
           data-testid="betting-history-list"
-          className="divide-y divide-slate-200 bg-white max-h-[300px] overflow-y-auto overscroll-contain scrollbar-thin"
+          className="divide-y divide-slate-200 bg-white max-h-[380px] overflow-y-auto overscroll-contain scrollbar-thin"
         >
           {todaysBets.length === 0 ? (
             <div data-testid="betting-history-empty" className="p-4 text-center text-slate-400 text-sm italic">
@@ -377,27 +377,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }`}
                     >
                       {bet.status === 'won'
-                        ? 'ឈ្នះ (Won)'
+                        ? 'ឈ្នះ (Win)'
                         : bet.status === 'lost'
-                        ? 'ចាញ់ (Lost)'
+                        ? 'ចាញ់ (Loss)'
                         : bet.status === 'refunded' || bet.status === 'voided'
-                        ? 'Refunded'
-                        : 'Confirmed • Pending'}
+                        ? 'សងវិញ (Refunded)'
+                        : 'កំពុងរង់ចាំ (Pending)'}
                     </span>
                   </div>
 
-                  {/* Individual Betting Legs */}
-                  <div className="space-y-0.5 bg-slate-50 rounded p-1.5 border border-slate-200/80">
-                    {bet.bets.map((leg, i) => (
-                      <div key={`${bet.id}-leg-${i}`} className="flex justify-between items-center text-slate-800">
-                        <span className="font-bold truncate max-w-[130px]" title={leg.label}>
-                          {leg.label}
-                        </span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatKHR(leg.amount)} × {leg.odds}
-                        </span>
-                      </div>
-                    ))}
+                  {/* Individual Betting Legs with per-bet Win/Loss in Khmer & Amount Won */}
+                  <div className="space-y-1 bg-slate-50 rounded p-1.5 border border-slate-200/80">
+                    {bet.bets.map((leg, i) => {
+                      const isSettled = bet.status === 'won' || bet.status === 'lost';
+                      const isLegWon = Boolean(leg.won || (leg.payout || 0) > 0);
+                      const legPayout = leg.payout || (isLegWon ? Math.round(leg.amount * leg.odds) : 0);
+                      return (
+                        <div key={`${bet.id}-leg-${i}`} className="flex justify-between items-center gap-1 text-slate-800">
+                          <span className="font-bold truncate max-w-[95px]" title={leg.label}>
+                            {leg.label}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-700 whitespace-nowrap">
+                            {formatKHR(leg.amount)} × {leg.odds}
+                          </span>
+                          <span className="font-bold text-[11px] whitespace-nowrap">
+                            {isSettled ? (
+                              isLegWon ? (
+                                <span className="text-emerald-700">ឈ្នះ +{formatKHR(legPayout)}</span>
+                              ) : (
+                                <span className="text-rose-600">ចាញ់</span>
+                              )
+                            ) : bet.status === 'refunded' || bet.status === 'voided' ? (
+                              <span className="text-slate-500">សងវិញ</span>
+                            ) : (
+                              <span className="text-amber-700">រង់ចាំ</span>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* Bottom Row: Total Stake & Outcome */}
