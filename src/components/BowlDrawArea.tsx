@@ -62,8 +62,8 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                     : `ពាន ${bowlPos} (ចុចដើម្បីភ្នាល់)`
                 }
               >
-                {/* 3D Flip Card Container: Top Covered Bowls Grid (Square aspect ratio for full 4K frame display) */}
-                <div className="w-[52px] h-[52px] sm:w-[70px] sm:h-[70px] md:w-[85px] md:h-[85px] aspect-square [perspective:1000px] relative">
+                {/* 3D Flip Card Container: Top Covered Bowls Grid */}
+                <div className="w-[56px] h-[56px] sm:w-[82px] sm:h-[82px] md:w-[100px] md:h-[100px] lg:w-[106px] lg:h-[106px] aspect-square [perspective:1000px] relative">
                   <div
                     className="w-full h-full relative"
                     style={{
@@ -90,10 +90,6 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                         }}
                         loading="eager"
                       />
-                      {/* Bowl Position Tag on Closed Cover */}
-                      <div className="absolute top-0.5 left-0.5 bg-black/80 text-yellow-300 text-[9px] sm:text-[10px] font-black px-1.5 py-0.2 rounded-full border border-yellow-400/50 shadow-xs pointer-events-none z-10">
-                        ពាន {bowlPos}
-                      </div>
                     </div>
 
                     {/* Face B (Image for New Result): Shown when flipped open (180deg) - Full Image */}
@@ -148,8 +144,8 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                     : `ពាន ${bowlPos} (ចុចដើម្បីភ្នាល់)`
                 }
               >
-                {/* 3D Flip Card Container: Top Covered Bowls Grid (Square aspect ratio for full 4K frame display) */}
-                <div className="w-[52px] h-[52px] sm:w-[70px] sm:h-[70px] md:w-[85px] md:h-[85px] aspect-square [perspective:1000px] relative">
+                {/* 3D Flip Card Container: Top Covered Bowls Grid */}
+                <div className="w-[56px] h-[56px] sm:w-[82px] sm:h-[82px] md:w-[100px] md:h-[100px] lg:w-[106px] lg:h-[106px] aspect-square [perspective:1000px] relative">
                   <div
                     className="w-full h-full relative"
                     style={{
@@ -176,10 +172,6 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                         }}
                         loading="eager"
                       />
-                      {/* Bowl Position Tag on Closed Cover */}
-                      <div className="absolute top-0.5 left-0.5 bg-black/80 text-yellow-300 text-[9px] font-black px-1.5 py-0.2 rounded-full border border-yellow-400/50 shadow-xs pointer-events-none z-10">
-                        ពាន {bowlPos}
-                      </div>
                     </div>
 
                     {/* Face B (Image for New Result): Shown when flipped open (180deg) - Full Image */}
@@ -257,10 +249,6 @@ export const BowlDrawArea: React.FC<BowlDrawAreaProps> = ({
                     }}
                     loading="eager"
                   />
-                  {/* Subtle decorative gold badge */}
-                  <div className="absolute top-1.5 right-1.5 bg-black/80 text-yellow-300 text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full border border-yellow-400/60 backdrop-blur-xs shadow-xs z-10">
-                    ★ 4K លទ្ធផលចុងក្រោយ
-                  </div>
                 </div>
 
                 {/* Face B (Image for New Result): Shown when flipped open (180deg) - Full Image */}
